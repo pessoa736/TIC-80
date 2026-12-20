@@ -40,6 +40,12 @@ if(BUILD_TESTS)
         tic80_add_test(lua-test)
     endif()
 
+    if(BUILD_WITH_LUA AND BUILD_WITH_LUA55)
+        add_executable(lua55-test ${CMAKE_SOURCE_DIR}/tests/lua55.c)
+        target_link_libraries(lua55-test PRIVATE lua lua55 tic80core)
+        tic80_add_test(lua55-test)
+    endif()
+
     if(BUILD_WITH_MOON)
         # The MoonScript binding's outline: the parser alone, no runtime.
         add_executable(moon-outline-test

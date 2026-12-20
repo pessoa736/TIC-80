@@ -78,6 +78,10 @@ if(BUILD_STATIC)
         target_link_libraries(tic80core PRIVATE lua)
     endif()
 
+    if(BUILD_WITH_LUA55)
+        target_link_libraries(tic80core PRIVATE lua55)
+    endif()
+
     if(BUILD_WITH_MOON)
         target_link_libraries(tic80core PRIVATE moon)
     endif()

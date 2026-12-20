@@ -224,6 +224,7 @@ function(tic80_tanmatsu_generate_headers OUTPUT_DIR)
     # Lua is the only runtime this port builds; the rest stay "unknown" so the
     # console's VERSION output does not claim languages that are not there.
     set(TIC_RT_LUA "unknown")
+    set(TIC_RT_LUA55 "unknown")
     set(TIC_RT_RUBY "unknown")
     set(TIC_RT_JS "unknown")
     set(TIC_RT_MOON "unknown")

@@ -46,7 +46,8 @@ To make a retro styled game, the whole process of creation and execution takes p
 ![TIC-80](https://user-images.githubusercontent.com/1101448/92492270-d6bcbc80-f1fb-11ea-9d2d-468ad015ace2.gif)
 
 ### Features
-- Multiple programming languages: [Lua](https://www.lua.org),
+- Multiple programming languages: [Lua](https://www.lua.org) (5.3, or 5.5 for a
+  cart that starts with `-- lua: 5.5`),
   [Moonscript](https://moonscript.org),
   [YueScript](https://yuescript.org),
   [Javascript](https://developer.mozilla.org/en-US/docs/Web/JavaScript),

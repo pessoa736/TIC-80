@@ -3826,7 +3826,9 @@ static void onWebLoginCommand(Console* console)
                                                                                         \
     macro("new",                                                                        \
         NULL,                                                                           \
-        "Creates a new `Hello World` cartridge.",                                       \
+        "Creates a new `Hello World` cartridge.\n"                                      \
+        "A header line can ask for another version of the language, like `-- lua: 5.5`" \
+        " (what `new lua55` writes); `help version` lists the runtimes of this build.", \
         "new <$LANG_NAMES_SPACED$>",                                                    \
         onNewCommand,                                                                   \
         tabCompleteLanguages,                                                           \

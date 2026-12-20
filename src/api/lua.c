@@ -29,10 +29,81 @@
 #include <lauxlib.h>
 #include <lualib.h>
 #include <ctype.h>
+#include <stdio.h>
+
+// lua55.c compiles this file a second time, against Lua 5.5: the same editor
+// support under the identity below. A cart picks it with "-- lua: 5.5".
+#if defined(TIC_LUA55)
+#define LUA_SCRIPT       Lua55
+#define LUA_SCRIPT_ID    23
+#define LUA_SCRIPT_NAME  "lua55"
+#define LUA_VERSION_TAG  "5.5"
+#define LUA_RUNTIME_NAME TIC_RUNTIME_VERSION_LUA55
+#else
+#define LUA_SCRIPT       Lua
+#define LUA_SCRIPT_ID    10
+#define LUA_SCRIPT_NAME  "lua"
+#define LUA_VERSION_TAG  "5.3"
+#define LUA_RUNTIME_NAME TIC_RUNTIME_VERSION_LUA
+#endif
+
+// The value of a "-- lua:" line, when it reads as a version: digits and dots.
+static bool luaVersionTag(const char* code, const char** version)
+{
+    static const char Tag[] = "\n-- lua:";
+    const char* start = strstr(code, Tag + 1) == code ? code : strstr(code, Tag);
+
+    if(!start)
+        return false;
+
+    start = strchr(start, ':') + 1;
+
+    while(*start == ' ' || *start == '\t')
+        start++;
+
+    // Major and minor only: "5.5.1" asks for 5.5, like "5.5".
+    static char value[16];
+    s32 size = 0, length = 0, dots = 0;
+
+    for(; isdigit((u8)start[length]) || start[length] == '.'; length++)
+    {
+        if(start[length] == '.' && ++dots == 2)
+            continue;
+
+        if(dots < 2 && size < (s32)sizeof value - 1)
+            value[size++] = start[length];
+    }
+
+    value[size] = '\0';
+
+    const char* rest = start + length;
+
+    while(*rest == ' ' || *rest == '\t' || *rest == '\r')
+        rest++;
+
+    if(size == 0 || (*rest && *rest != '\n'))
+        return false;
+
+    *version = value;
+    return true;
+}
 
 static bool initLua(tic_mem* tic, const char* code)
 {
     tic_core* core = (tic_core*)tic;
+
+    // script.c sends a cart with "-- lua: 5.5" to the 5.5 runtime when the
+    // build has it; a version this runtime is not is an error, not a run on
+    // the wrong Lua.
+    const char* version = NULL;
+
+    if(luaVersionTag(code, &version) && strcmp(version, LUA_VERSION_TAG) != 0)
+    {
+        char message[64];
+        snprintf(message, sizeof message, "Lua %s is not in this build", version);
+        core->data->error(core->data->data, message);
+        return false;
+    }
 
     luaapi_close(tic);
 
@@ -62,6 +133,9 @@ static const char* const LuaKeywords[] =
         "end", "false", "for", "function", "goto", "if",
         "in", "local", "nil", "not", "or", "repeat",
         "return", "then", "true", "until", "while",
+#if defined(TIC_LUA55)
+        "global",
+#endif
         "self"};
 
 static inline bool isalnum_(char c)
@@ -243,6 +317,22 @@ static s32 luaErrorLine(tic_mem* memory, const char* text)
     return 0;
 }
 
+#if defined(TIC_LUA55)
+
+static const u8 DemoRom[] =
+    {
+#include "../build/assets/lua55demo.tic.dat"
+};
+
+static const u8 MarkRom[] =
+    {
+#include "../build/assets/lua55mark.tic.dat"
+};
+
+#define LUA_MARK_NAME "lua55mark.tic"
+
+#else
+
 static const u8 DemoRom[] =
     {
 #include "../build/assets/luademo.tic.dat"
@@ -313,10 +403,14 @@ static const u8 DemoCar[] =
 #include "../build/assets/car.tic.dat"
 };
 
-TIC_EXPORT const tic_script EXPORT_SCRIPT(Lua) =
+#define LUA_MARK_NAME "luamark.tic"
+
+#endif
+
+TIC_EXPORT const tic_script EXPORT_SCRIPT(LUA_SCRIPT) =
     {
-        .id = 10,
-        .name = "lua",
+        .id = LUA_SCRIPT_ID,
+        .name = LUA_SCRIPT_NAME,
         .fileExtension = ".lua",
         .projectComment = "--",
         {
@@ -351,8 +445,9 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Lua) =
         .keywordsCount = COUNT_OF(LuaKeywords),
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
-        .mark = {MarkRom, sizeof MarkRom, "luamark.tic"},
+        .mark = {MarkRom, sizeof MarkRom, LUA_MARK_NAME},
 
+#if !defined(TIC_LUA55)
         .demos = (struct tic_demo[]){
             {DemoFire, sizeof DemoFire, "fire.tic"},
             {DemoP3d, sizeof DemoP3d, "p3d.tic"},
@@ -368,11 +463,12 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Lua) =
             {DemoCar, sizeof DemoCar, "car.tic"},
             {0},
         },
+#endif
 };
 
 #if !defined(TIC_RUNTIME_STATIC)
 
 #include "../../build/runtime_versions.h"
-TIC_EXPORT const char* SCRIPT_RUNTIME_VERSION = TIC_RUNTIME_VERSION_LUA;
+TIC_EXPORT const char* SCRIPT_RUNTIME_VERSION = LUA_RUNTIME_NAME;
 
 #endif

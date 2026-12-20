@@ -80,6 +80,7 @@ while read -r src name; do
 done <<'CARTS'
 config.js                               config
 demos/luademo.lua                       luademo
+demos/lua55demo.lua                     lua55demo
 demos/benchmark.lua                     benchmark
 demos/bpp.lua                           bpp
 demos/car.lua                           car
@@ -109,6 +110,7 @@ demos/bunny/forthmark.fth               forthmark
 demos/bunny/janetmark.janet             janetmark
 demos/bunny/jsmark.js                   jsmark
 demos/bunny/luamark.lua                 luamark
+demos/bunny/lua55mark.lua               lua55mark
 demos/bunny/miniscriptmark.ms           miniscriptmark
 demos/bunny/moonmark.moon               moonmark
 demos/bunny/pythonmark.py               pythonmark
