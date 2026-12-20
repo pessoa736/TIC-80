@@ -1,0 +1,262 @@
+# Roadmap do fork
+
+O que este fork acrescenta ao [TIC-80 oficial](https://github.com/nesbox/TIC-80), em que ordem, e o que falta em cada etapa. Ao terminar uma tarefa, marque a caixa aqui. Os motivos e as medidas de cada escolha estão no [plano](plan.md).
+
+Revisado em 20 de dezembro de 2026. O `main` parte do commit `3f80fb39` do oficial (1.5-dev).
+
+## Situação
+
+| Etapa | Situação | PR no oficial |
+| --- | --- | --- |
+| [1. Fork em dia](#1-fork-em-dia) | Feito | – |
+| [2. Linguagem perdida ao salvar](#2-linguagem-perdida-ao-salvar-fixlang-chunk) | Falta abrir o PR | Sim |
+| [3. Lua 5.5](#3-lua-55-featlua55) | Protótipo rodou | Possível |
+| [4. TypeScript](#4-typescript-feattypescript) | Protótipo rodou | Possível, com issue antes |
+| [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-featmulti-script) | Protótipo rodou | Não |
+| [6. Projeto num repo git](#6-projeto-num-repo-git-featgit) | Formato testado, tela desenhada | Não |
+| [7. Rust](#7-rust-featrust) | Protótipo rodou | Pouco provável |
+| [8. vVPU](#8-vvpu-featvvpu) | Protótipo rodou | Pouco provável |
+| [9. Clock de console antigo](#9-clock-de-console-antigo-featclock) | A começar | Não |
+| [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-featmulti-script) | A começar | Não |
+| [11. os e io](#11-os-e-io-direto-no-main) | A portar | Não |
+| [12. Rhai](#12-rhai-featrhai) | Protótipo rodou | Pouco provável |
+| [13. Help](#13-help) | Em cada etapa e no fim | – |
+
+"Protótipo rodou" quer dizer que a parte arriscada funcionou em teste. O código dos protótipos ainda não foi publicado.
+
+## Branches
+
+- Cada branch sai do `main` **do oficial**, não do `main` deste fork. Assim o PR leva só aquela mudança.
+- Tudo se junta no `main` deste fork por merge.
+- Um branch não depende de outro. O que liga dois deles vai em commit no `main`.
+- Antes de abrir um PR, rebase em cima do oficial.
+- Cada branch atualiza o `help` da sua parte.
+- Os documentos ficam só no branch `doc`, que não troca PR com ninguém (ver o [README](README.md)).
+
+```sh
+git remote add oficial https://github.com/nesbox/TIC-80   # só na primeira vez
+git fetch oficial
+git switch --no-track -c feat/nome oficial/main           # começar um branch
+git rebase oficial/main                                   # antes do PR
+```
+
+## Etapas
+
+### 1. Fork em dia
+
+- [x] Código antigo guardado em `antigo/lua54`
+- [x] `main` trazido para o commit atual do oficial
+- [x] Um clone limpo compila e passa nos 48 testes
+- [x] Repositório renomeado para `TIC-80`
+- [ ] Conferir no próximo CI se 3DS e Switch passaram com o nome novo
+
+### 2. Linguagem perdida ao salvar (`fix/lang-chunk`)
+
+O cart pode guardar a linguagem num chunk próprio, e o oficial perde esse chunk ao salvar.
+
+- [x] Correção em `src/cart.c` e teste novo em `tests/cart.c`
+- [x] Testes, `clang-format` e `clang-tidy` passam
+- [ ] [Abrir o PR no oficial](https://github.com/nesbox/TIC-80/compare/main...pessoa736:fix/lang-chunk?expand=1)
+
+### 3. Lua 5.5 (`feat/lua55`)
+
+O Lua 5.5.1 entra ao lado do 5.3, escolhido por uma linha no cabeçalho. Sem a linha, o cart roda no 5.3, como no oficial.
+
+```lua
+-- script: lua
+-- lua: 5.5
+```
+
+- [ ] Lua 5.5.1 e o binding num arquivo só (`onelua.c`), com símbolos `static` para não bater com o 5.3
+- [ ] `src/api/lua55.c`, `cmake/lua55.cmake` e registro em `src/script.c`
+- [ ] Ler a linha `lua:`; um valor desconhecido dá erro no console
+- [ ] Demo, bunnymark e teste de conformidade
+- [ ] Help: a linha `lua:`
+- [ ] No `main` deste fork: cart novo nasce com `-- lua: 5.5`
+
+**Pronto quando** um cart com a linha roda no 5.5 e um sem ela continua no 5.3.
+
+### 4. TypeScript (`feat/typescript`)
+
+O TypeScript vira JavaScript na hora de rodar, com o [Sucrase](https://github.com/alangpierce/sucrase) embutido (201 KB), e usa o QuickJS que o TIC-80 já tem.
+
+- [ ] Abrir uma issue no oficial antes do PR: em 2017 o autor [recusou pelo peso do compilador](https://github.com/nesbox/TIC-80/issues/290)
+- [ ] Separar o binding de JS em `src/api/jsapi.c`
+- [ ] `src/api/ts.c`, `cmake/ts.cmake` e `vendor/sucrase/`
+- [ ] `templates/typescript/tic80.d.ts`, gerado a partir de `TIC_API_LIST`
+- [ ] Demo, bunnymark e teste de conformidade
+- [ ] Help: a linguagem `ts`
+
+**Pronto quando** o cart roda e o VS Code completa a API.
+
+### 5. Vários scripts num cart: motor (`feat/multi-script`)
+
+O código continua num texto só, dividido por linhas `-- @@@ file: nome.ext`. Cada linguagem ganha a sua VM, e todas dividem a mesma RAM.
+
+- [ ] Separar os arquivos e rodar o principal
+- [ ] `require "nome"`: módulo normal na mesma linguagem, ponte entre linguagens diferentes
+- [ ] Erro com a linha certa do cart, em qualquer arquivo
+- [ ] `export` que junta tudo num script só quando dá, para rodar no TIC-80 oficial
+- [ ] Players deste fork no GitHub Releases, para os carts que não dá para juntar
+- [ ] Help: `require` e a linha `@@@ file:`
+
+**Pronto quando** um cart com Lua e TypeScript roda usando `require`.
+
+### 6. Projeto num repo git (`feat/git`)
+
+O cart vira uma pasta de texto ligada a um repo git, com uma tela de git no editor, no PC e no celular. Serve qualquer servidor: GitHub, GitLab, Codeberg ou um próprio. A maquete da tela está no [plano](plan.md#a-tela-de-git).
+
+```text
+meu-jogo/
+  main.lua       cabeçalho, com "-- repo: <url>", e código principal
+  inimigo.lua    um arquivo por script
+  assets/
+    tiles.txt    um tile por linha
+    map.txt      uma fileira do mapa por linha
+```
+
+A pasta:
+
+- [ ] `project <nome>`, portado de `antigo/lua54`, sem as pastas do LuaRocks
+- [ ] `save` e `load` de pasta, com as seções de texto de `src/studio/project.c` (pedem `-DBUILD_PRO=On`)
+- [ ] Linha em branco entre as linhas de `assets/`. Sem ela, mudar tiles vizinhos em dois aparelhos dá conflito
+- [ ] Recusar arquivo com marca de conflito. O loader de hoje aceita sem avisar e perde os tiles dali para baixo: no teste, sobraram 7 de 181
+- [ ] `.gitattributes` com `eol=lf` e `.gitignore` com `*.wasm`
+
+O git:
+
+- [ ] [libgit2](https://github.com/libgit2/libgit2) em `vendor/`, compilada pelo CMake. A licença (GPLv2 com exceção de linkagem) permite linkar no TIC-80
+- [ ] HTTPS do sistema no Windows e no macOS; mbedTLS ou OpenSSL no Linux e no Android
+- [ ] Clone, pull, commit, push e merge, aceitando só endereço `https://`
+- [ ] Teste com um repo local, sem rede
+
+O login:
+
+- [ ] Registrar um app OAuth do fork no GitHub, com o *device flow* ligado
+- [ ] Login com código no GitHub e no GitLab (17.1 ou mais novo)
+- [ ] Token colado, para os outros servidores
+- [ ] Token guardado na pasta do app, como o login do tic80.com
+
+A tela:
+
+- [ ] Editor novo, ao lado dos de código, sprites, mapa, sons e música
+- [ ] Aba CHANGES: mudanças por parte do cart, mensagem e botões PULL, COMMIT e PUSH
+- [ ] Aba HISTORY: commits e abrir uma versão antiga
+- [ ] Aba CONFLICTS: tile em conflito lado a lado, escolhido com KEEP
+- [ ] Atalhos no console: `git push`, `git pull` e `git clone`
+- [ ] Help: os comandos, a tecla da tela e a licença da libgit2
+
+Na web não há git: a libgit2 não tem versão para navegador.
+
+O branch salva um script só. Vários arquivos entram no `main`, quando a etapa 5 e esta se juntarem.
+
+**Pronto quando** um PC e um celular mudam partes diferentes do mesmo jogo e o PULL junta tudo.
+
+### 7. Rust (`feat/rust`)
+
+A fonte fica no cart, o `rustc` do PC compila para WASM, e o resultado vai no chunk binário que o TIC-80 já tem.
+
+- [ ] Ctrl+R compila só se a fonte mudou, comparando o hash
+- [ ] Chamar o `rustc` sem shell e sem travar a tela, com a saída no console
+- [ ] `tic80.rs` com a API, sem cargo
+- [ ] Sem LTO no Ctrl+R (0,16 s) e com LTO no export (até 1 s)
+- [ ] Cart baixado roda o WASM que veio junto e nunca compila sozinho. Projeto clonado pergunta antes de compilar
+- [ ] Help: `script: rust`
+
+**Pronto quando** o erro do `rustc` aparece no console, com a linha do cart.
+
+### 8. vVPU (`feat/vvpu`)
+
+Operações em C sobre lotes de vetores: `count` vetores de `dim` componentes em `float`. No teste, mover 10 mil pontos em Lua caiu de 0,40 ms para 0,003 ms.
+
+- [ ] RAM própria de 64 KB, de `0x18000` a `0x27FFF`, com os registradores nos primeiros 64 bytes
+- [ ] `peek`, `poke` e `memcpy` aceitam endereços até `0x27FFF`
+- [ ] Criar um lote com a RAM cheia dá erro
+- [ ] Núcleo em C: contas, `madd`, `lerp`, `wrap`, `clamp`, produto escalar e vetorial, comprimento, distância, normalizar e matriz
+- [ ] Lua: `vec(1, 2, 3)`, com operadores
+- [ ] JS e TypeScript: `new Vec(1, 2, 3)`, com `Vec<3>` no `tic80.d.ts`
+- [ ] Rust: `V([1.0, 2.0])`
+- [ ] Funções de desenho e de mapa aceitam um vetor no lugar de `x, y`
+- [ ] Help: a área nova em `help ram` e as funções em `help api`
+
+**Pronto quando** o mesmo exemplo de partículas roda em Lua, JS, TypeScript e Rust.
+
+### 9. Clock de console antigo (`feat/clock`)
+
+Só neste fork: o oficial [recusou limite de CPU](https://github.com/nesbox/TIC-80/issues/1788). Vale para carts com a linha `-- clock: 3.58`; sem ela, o cart roda solto como no oficial.
+
+- [ ] vCPU de 3,58 MHz, como o Super Nintendo: uma instrução da VM é um ciclo, 59.667 por quadro
+- [ ] Contador do Lua 5.3 e 5.5, que também cobre Fennel, MoonScript e YueScript
+- [ ] Passou do limite, o quadro seguinte é pulado; nada trava nem dá erro
+- [ ] vVPU de 10,7 MHz, como o Super FX: cada conta num componente é um ciclo, 178.333 por quadro
+- [ ] Cart novo nasce com a linha `clock:`
+- [ ] No `main`, quando cada linguagem chegar: Rhai (contador de operações), JS e TypeScript (interrupção do QuickJS) e Rust (contador posto no WASM ao compilar)
+- [ ] Linguagem sem contador ignora a linha, com um aviso no console
+- [ ] Help: os clocks em `help spec`
+
+**Pronto quando** um cart com a linha fica lento no mesmo ponto em Lua e em TypeScript.
+
+### 10. Vários scripts num cart: interface (`feat/multi-script`)
+
+- [ ] Uma aba por arquivo no editor de código
+- [ ] Criar, renomear e apagar arquivo
+- [ ] Help: as teclas das abas
+
+**Pronto quando** dá para editar um cart de três arquivos sem ver as linhas `@@@`.
+
+### 11. `os` e `io` (direto no `main`)
+
+Vêm de `antigo/lua54` e ficam só aqui. O Forth saiu das builds oficiais porque [dava ao cart acesso à memória do computador](https://github.com/nesbox/TIC-80/pull/3133). O LuaRocks ficou de fora do plano.
+
+- [ ] `os` e `io` desligados até o projeto ser liberado neste aparelho, com a liberação guardada fora da pasta do projeto
+- [ ] Help: como liberar
+
+**Pronto quando** um projeto liberado lê um arquivo da própria pasta e um baixado não consegue.
+
+### 12. Rhai (`feat/rhai`)
+
+Por último, porque nada depende dele. Custa 2,2 MB, exige cargo na build e é de 5 a 13 vezes mais lento que o Lua nos testes.
+
+- [ ] Crate em `src/api/rhai/` e ponte em `src/api/rhai.c`
+- [ ] Desligado por padrão; liga com `-DBUILD_WITH_RHAI=ON`
+- [ ] Linux, Windows e macOS primeiro
+- [ ] Contador de operações ligado ao clock
+- [ ] Help: a linguagem `rhai`
+
+**Pronto quando** a demo de partículas roda em Rhai dentro do clock de 3,58 MHz.
+
+### 13. Help
+
+Cada etapa já atualiza o `help` da sua parte. No fim, uma revisão no `main` confere tudo junto:
+
+- [ ] `help spec`: linguagens novas, vVPU e clocks
+- [ ] `help ram`: a RAM da vVPU
+- [ ] `help api`: as funções da vVPU
+- [ ] `help commands`: os comandos de git
+- [ ] `help keys` e `help hotkeys`: a tela de git e as abas de arquivo
+- [ ] `help license`: libgit2, Sucrase, Rhai e Lua 5.5
+
+**Pronto quando** tudo o que o fork acrescenta aparece no `help`.
+
+## Decisões em aberto
+
+| Decisão | Sugestão |
+| --- | --- |
+| Clocks de 3,58 MHz para a CPU e 10,7 MHz para a vVPU? | Sim, os números do Super Nintendo e do Super FX |
+| Registrar o app OAuth do fork no GitHub? | Sim; sem ele, o login é só por token |
+
+## Antes de abrir um PR no oficial
+
+As regras e o que o oficial já recusou estão no [plano](plan.md#contribuir-com-o-oficial). O CI do oficial confere:
+
+- `clang-format` 20.1.6 nos arquivos alterados
+- `clang-tidy` 20.1.0
+- Nenhum aviso com `-Wall -Wextra -Werror`
+- `ctest` passa com `-DBUILD_TESTS=ON`
+
+Linguagem nova também precisa de:
+
+- `src/api/<lang>.c`, `cmake/<lang>.cmake` e registro em `src/script.c`
+- Demo e bunnymark em `demos/`
+- Teste em `tests/conformance/probes/`
+- Nome nas listas de `build.yml`, `assets.sh`, `package.sh` e `check-export-stubs.sh`
