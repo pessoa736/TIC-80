@@ -401,7 +401,7 @@ s32 tic_cart_save(const tic_cartridge* cart, u8* buffer)
     }
 
     if(cart->lang)
-        SAVE_CHUNK(CHUNK_LANG, cart->lang, 0);
+        buffer = SAVE_CHUNK(CHUNK_LANG, cart->lang, 0);
 
 #undef SAVE_CHUNK
 
