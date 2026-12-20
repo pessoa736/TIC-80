@@ -108,3 +108,7 @@
 	url = https://github.com/luginf/lugforth.git
 	branch = tic80
 	shallow = true
+[submodule "vendor/lua55"]
+	path = vendor/lua55
+	url = https://github.com/lua/lua.git
+	shallow = true

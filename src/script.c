@@ -25,11 +25,17 @@
 #include "runtime_versions.h"
 
 #include <stdio.h>
+#include <ctype.h>
+#include <string.h>
 
 #if defined(TIC_RUNTIME_STATIC)
 
 #if defined(TIC_BUILD_WITH_LUA)
 extern tic_script EXPORT_SCRIPT(Lua);
+#endif
+
+#if defined(TIC_BUILD_WITH_LUA55)
+extern tic_script EXPORT_SCRIPT(Lua55);
 #endif
 
 #if defined(TIC_BUILD_WITH_RUBY)
@@ -117,6 +123,10 @@ static const tic_script* Scripts[MAX_SUPPORTED_LANGS + 1] =
         &EXPORT_SCRIPT(Lua),
 #endif
 
+#if defined(TIC_BUILD_WITH_LUA55)
+        &EXPORT_SCRIPT(Lua55),
+#endif
+
 #if defined(TIC_BUILD_WITH_MINISCRIPT)
         &EXPORT_SCRIPT(MiniScript),
 #endif
@@ -164,6 +174,10 @@ static struct LangRuntimeVersion LangRuntimeVersions[MAX_SUPPORTED_LANGS + 1] =
 
 #if defined(TIC_BUILD_WITH_LUA)
         {"lua", TIC_RUNTIME_VERSION_LUA},
+#endif
+
+#if defined(TIC_BUILD_WITH_LUA55)
+        {"lua55", TIC_RUNTIME_VERSION_LUA55},
 #endif
 
 #if defined(TIC_BUILD_WITH_RUBY)
@@ -286,12 +300,64 @@ struct LangRuntimeVersion* tic_runtime_versions()
     return LangRuntimeVersions;
 }
 
+// A cart can ask for another version of its language with a header line named
+// after it, like "-- lua: 5.5": the script named "lua55" runs it when the build
+// has one. The value has to read as a version, digits and dots.
+static const tic_script* versioned(const tic_script* script, const char* code)
+{
+    char tag[64];
+    snprintf(tag, sizeof tag, "%s %s:", script->singleComment ? script->singleComment : "", script->name);
+
+    const char* start = strstr(code, tag);
+
+    while(start && start != code && start[-1] != '\n')
+        start = strstr(start + 1, tag);
+
+    if(!start)
+        return script;
+
+    start += strlen(tag);
+
+    while(*start == ' ' || *start == '\t')
+        start++;
+
+    // "5.5" and "5.5.1" both name lua55: the release number does not count.
+    char name[64];
+    s32 size = snprintf(name, sizeof name, "%s", script->name);
+    s32 digits = 0, dots = 0;
+
+    for(; isdigit((u8)*start) || *start == '.'; start++)
+        if(*start == '.')
+            dots++;
+        else if(dots < 2 && size < (s32)sizeof name - 1)
+        {
+            name[size++] = *start;
+            digits++;
+        }
+
+    name[size] = '\0';
+
+    while(*start == ' ' || *start == '\t' || *start == '\r')
+        start++;
+
+    if(digits == 0 || (*start && *start != '\n'))
+        return script;
+
+    FOREACH_LANG(it)
+    if(strcmp(it->name, name) == 0)
+        return it;
+
+    return script;
+}
+
 const tic_script* tic_get_script(tic_mem* memory)
 {
+    const char* code = memory->cart.code.data;
+
     FOREACH_LANG(script)
     {
-        if(script->id == memory->cart.lang || strcmp(tic_tool_metatag(memory->cart.code.data, "script", script->singleComment), script->name) == 0)
-            return script;
+        if(script->id == memory->cart.lang || strcmp(tic_tool_metatag(code, "script", script->singleComment), script->name) == 0)
+            return versioned(script, code);
     }
 
     static const tic_script empty = {0};
@@ -303,5 +369,5 @@ const tic_script* tic_get_script(tic_mem* memory)
     if(!fallback || script->id < fallback->id)
         fallback = script;
 
-    return fallback ? fallback : &empty;
+    return fallback ? versioned(fallback, code) : &empty;
 }

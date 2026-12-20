@@ -197,6 +197,7 @@ include(cmake/zip.cmake)
 include(cmake/png.cmake)
 
 include(cmake/lua.cmake)
+include(cmake/lua55.cmake)
 include(cmake/moon.cmake)
 include(cmake/yue.cmake)
 include(cmake/fennel.cmake)

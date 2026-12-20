@@ -1,4 +1,5 @@
 set(TIC_RT_LUA "unknown")
+set(TIC_RT_LUA55 "unknown")
 set(TIC_RT_RUBY "unknown")
 set(TIC_RT_JS "unknown")
 set(TIC_RT_MOON "unknown")
@@ -24,6 +25,20 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/lua/lua.h")
         string(REGEX REPLACE ".*\"([^\"]+)\".*" "\\1" LUA_VERSION_MINOR "${LUA_VERSION_MINOR_LINE}")
         string(REGEX REPLACE ".*\"([^\"]+)\".*" "\\1" LUA_VERSION_RELEASE "${LUA_VERSION_RELEASE_LINE}")
         set(TIC_RT_LUA "Lua ${LUA_VERSION_MAJOR}.${LUA_VERSION_MINOR}.${LUA_VERSION_RELEASE}")
+    endif()
+endif()
+
+# Lua 5.5 spells its version as numbers (LUA_VERSION_MAJOR_N), not strings.
+if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/lua55/lua.h")
+    file(STRINGS "${CMAKE_SOURCE_DIR}/vendor/lua55/lua.h" LUA55_VERSION_LINES REGEX "^#define LUA_VERSION_(MAJOR|MINOR|RELEASE)_N[ \t]+[0-9]+")
+    foreach(part MAJOR MINOR RELEASE)
+        string(REGEX MATCH "LUA_VERSION_${part}_N[ \t]+([0-9]+)" LUA55_VERSION_MATCH "${LUA55_VERSION_LINES}")
+        set(LUA55_VERSION_${part} "${CMAKE_MATCH_1}")
+    endforeach()
+    if(NOT "${LUA55_VERSION_MAJOR}" STREQUAL "" AND
+       NOT "${LUA55_VERSION_MINOR}" STREQUAL "" AND
+       NOT "${LUA55_VERSION_RELEASE}" STREQUAL "")
+        set(TIC_RT_LUA55 "Lua ${LUA55_VERSION_MAJOR}.${LUA55_VERSION_MINOR}.${LUA55_VERSION_RELEASE}")
     endif()
 endif()
 
