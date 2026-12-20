@@ -158,6 +158,11 @@ if(BUILD_TESTS)
     target_link_libraries(embed-test PRIVATE tic80core)
     tic80_add_test(embed-test)
 
+    # The cart format alone: what is saved is what comes back.
+    add_executable(cart-test ${CMAKE_SOURCE_DIR}/tests/cart.c)
+    target_link_libraries(cart-test PRIVATE tic80core)
+    tic80_add_test(cart-test)
+
     # The launch links without the studio as well: the module, the embedded
     # cart format and the core, over an image the test writes itself and reads
     # through the platform readers it answers.
