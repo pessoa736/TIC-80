@@ -24,6 +24,13 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 
 "Protótipo rodou" quer dizer que a parte arriscada funcionou em teste, num código que ainda não foi publicado.
 
+## Lançamentos
+
+- Todo push no `fork` roda a Build em todas as plataformas e os testes das features (Lua, Lua 5.5, JS, TypeScript, vários arquivos, cart como árvore e a conformidade da API) no Linux x64 e arm64, no Windows e no macOS.
+- Se tudo passar e houver commit novo começando com `feat` (ou um merge de `feat/...`) desde o último `fork-*`, a Build publica um pre-release com os players **sem o PRO**: Windows, Linux, Linux arm64, macOS Intel e Apple, web e Android.
+- Os players **com o PRO** não vão para o GitHub: ficam um dia como artefato da Build e vão para a pasta *TIC-80 fork PRO* no Drive.
+- O console, o 3DS, o Switch, o Raspberry Pi e a web só compilam no CI: não há como rodar os testes neles lá.
+
 ## Branches
 
 Ficam só quatro:
@@ -105,7 +112,7 @@ O código continua num texto só, dividido por linhas `-- @@@ file: nome.ext`. U
 - [x] Erro com a linha certa do cart, em qualquer arquivo (Lua e JS)
 - [x] Lua 5.3, Lua 5.5 e JS chamam e são chamados; WASM, Fennel, MoonScript e YueScript são chamados
 - [x] `export` html, win e mac juntam tudo num script só quando dá (só Lua 5.3 ou só JS), para rodar no TIC-80 oficial; senão avisam que o cart precisa do player do fork
-- [x] Players deste fork no GitHub Releases, para os carts que não dá para juntar: o workflow **Fork release**, rodado à mão com uma tag `fork-...`
+- [x] Players deste fork no GitHub Releases, para os carts que não dá para juntar: a cada push no `fork` com feature nova, a Build termina publicando um pre-release `fork-<data>-<commit>`, sem o PRO
 - [x] Help: `help files`, com `require`, a linha `@@@ file:`, a ponte e o export
 
 **Pronto quando** um cart com Lua e TypeScript roda usando `require`.
