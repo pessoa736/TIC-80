@@ -2356,6 +2356,9 @@ static int lua_require_file(lua_State* lua)
 
     lua_pop(lua, 1);
 
+    if(!file->script)
+        return luaL_error(lua, "'%s' is a data file: it is read, not run", name);
+
     if(file->script == core->currentScript)
     {
         // named after the cart, like the main file, so an error in it points

@@ -24,6 +24,7 @@
 
 #include "api.h"
 #include "studio/anim.h"
+#include "studio/cartfiles.h"
 #include "studio/clipboard.h"
 #include "studio/keyboard.h"
 #include "studio/layout.h"
@@ -80,6 +81,10 @@ typedef struct
     bool sidebar;
     bool statusbar;
     bool minimap;
+
+    // One file of the cart at a time (the cart screen picks it), or the whole
+    // code with its "@@@ file:" lines.
+    bool singleFile;
 
 } CodeOptions;
 
@@ -170,7 +175,7 @@ struct Code
 
     struct
     {
-        char line[STUDIO_TEXT_BUFFER_WIDTH + sizeof "-2147483648"];
+        char line[STUDIO_TEXT_BUFFER_WIDTH + 3 * sizeof "-2147483648"];
         char size[STUDIO_TEXT_BUFFER_WIDTH];
         tic_color color;
         int lineCount;
@@ -210,6 +215,20 @@ struct Code
         s32 index;
         s32 scroll;
     } sidebar;
+
+    // The file the editor holds while CodeOptions.singleFile is on: its text
+    // lives in buf and goes back into the cart's code after every tick.
+    struct
+    {
+        bool on;
+        char* buf;                 // MAX_CODE + 2 bytes
+        char name[CARTFILES_NAME]; // the cart's name for it
+        s32 firstLine;             // the cart's line its text starts on
+        s32 index;                 // its place in the cart, main is 0
+        s32 count;                 // the cart's files
+        s32 total;                 // the bytes of the whole code
+        u64 hash;                  // the open file's text in the cart at the last sync
+    } file;
 
     const char* matchedDelim;
     s32 errorLine; // the last positioned error line, -1 for none
@@ -267,6 +286,18 @@ void codeGetPos(Code*, s32* x, s32* y);
 void codeSetPos(Code*, s32 x, s32 y);
 void codeGotoLine(Code*, s32 line);
 void codeSetErrorLine(Code*, s32 line);
+
+// The cart's file the editor shows: in one-file mode it opens it, with the
+// whole code it moves the caret to its first line. False when the cart has no
+// file by that name.
+bool codeOpenFile(Code*, const char* name);
+// The open file's name, or NULL with the whole code shown.
+const char* codeOpenFileName(Code*);
+// The open file into the cart's code now, a file line under the caret too.
+void codeFlush(Code*);
+// Someone else changed the cart's code: the whole code shown starts over on
+// it (one file follows on its own).
+void codeCartChanged(Code*);
 
 void codeFind(Code*);
 void codeGoto(Code*);

@@ -34,6 +34,7 @@ set(TIC80STUDIO_SRC
     ${TIC80LIB_DIR}/studio/config.c
     ${TIC80LIB_DIR}/studio/fs.c
     ${TIC80LIB_DIR}/studio/cartree.c
+    ${TIC80LIB_DIR}/studio/cartfiles.c
     ${TIC80LIB_DIR}/ext/md5.c
     ${TIC80LIB_DIR}/ext/json.c
     ${TIC80LIB_DIR}/ext/png.c
@@ -82,6 +83,7 @@ if(BUILD_EDITORS)
         ${TIC80LIB_DIR}/studio/editors/map/world.c
         ${TIC80LIB_DIR}/studio/editors/sfx/sfx.c
         ${TIC80LIB_DIR}/studio/editors/music/music.c
+        ${TIC80LIB_DIR}/studio/editors/card/card.c
         ${TIC80LIB_DIR}/ext/history.c
         ${TIC80LIB_DIR}/ext/gif.c
     )

@@ -292,7 +292,10 @@ bool tic_cart_tree_load(tic_cartridge* cart, const tic_script* main, const char*
         if(!fits)
             snprintf(error, TIC_TREE_PATH, "%s", scripts[i]);
 
-        previous = tic_script_for_file(scripts[i], (s32)strlen(scripts[i]), main, text ? text : "");
+        // a data file's line takes the main file's comment
+        previous = tic_script_data_file(scripts[i], (s32)strlen(scripts[i]))
+                       ? main
+                       : tic_script_for_file(scripts[i], (s32)strlen(scripts[i]), main, text ? text : "");
     }
 
     free(scripts);

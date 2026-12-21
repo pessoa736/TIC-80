@@ -66,6 +66,7 @@ set(TIC80_TANMATSU_STUDIO_SRCS
     ${TIC80_SRC}/studio/editors/map/world.c
     ${TIC80_SRC}/studio/editors/sfx/sfx.c
     ${TIC80_SRC}/studio/editors/music/music.c
+    ${TIC80_SRC}/studio/editors/card/card.c
     ${TIC80_SRC}/studio/studio.c
     ${TIC80_SRC}/studio/modes.c
     ${TIC80_SRC}/studio/boot.c
@@ -81,6 +82,7 @@ set(TIC80_TANMATSU_STUDIO_SRCS
     ${TIC80_SRC}/studio/rom.c
     ${TIC80_SRC}/studio/config.c
     ${TIC80_SRC}/studio/fs.c
+    ${TIC80_SRC}/studio/cartfiles.c
     ${TIC80_SRC}/ext/history.c
     ${TIC80_SRC}/ext/md5.c
     ${TIC80_SRC}/ext/json.c

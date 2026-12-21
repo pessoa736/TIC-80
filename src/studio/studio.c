@@ -49,6 +49,7 @@ static void drawStudioMenubar(Studio* studio);
 #include "editors/map/world.h"
 #include "editors/sfx/sfx.h"
 #include "editors/music/music.h"
+#include "editors/card/card.h"
 #include "wave_writer.h"
 #define MSF_GIF_IMPL
 #include "ext/msf_gif.h"
@@ -149,7 +150,8 @@ typedef struct
     APP(TIC_SPRITE_MODE, "SPRITE EDITOR", tic_icon_sprite, tic_key_f2, spriteApp, spriteTick, spriteScanline, &SpriteClipboard, true) \
     APP(TIC_MAP_MODE,    "MAP EDITOR",    tic_icon_map,    tic_key_f3, mapApp,    mapTick,    mapScanline,    &MapClipboard,    true)    \
     APP(TIC_SFX_MODE,    "SFX EDITOR",    tic_icon_sfx,    tic_key_f4, sfxApp,    sfxTick,    NULL,           &SfxClipboard,    false)    \
-    APP(TIC_MUSIC_MODE,  "MUSIC EDITOR",  tic_icon_music,  tic_key_f5, musicApp,  musicTick,  NULL,           &MusicClipboard,  false)
+    APP(TIC_MUSIC_MODE,  "MUSIC EDITOR",  tic_icon_music,  tic_key_f5, musicApp,  musicTick,  NULL,           &MusicClipboard,  false)   \
+    APP(TIC_CARD_MODE,   "CARD MANAGER",  tic_icon_card,   tic_key_unknown, cardApp, cardTick, NULL,           NULL,             false)
 // clang-format on
 
 #if defined(BUILD_EDITORS)
@@ -236,6 +238,9 @@ struct Studio
 
     // The music editor's frame, refreshed every tick like the others.
     MusicView musicView;
+
+    // The cart screen's frame.
+    CardView cardView;
 #endif
     struct
     {
@@ -306,6 +311,7 @@ struct Studio
     } banks;
 
     World* world;
+    Card* card;
     Bytebattle bytebattle;
 #endif
 
@@ -424,6 +430,10 @@ static void* musicApp(Studio* studio)
 {
     return studio->banks.music[studio->bank.index.music];
 }
+static void* cardApp(Studio* studio)
+{
+    return studio->card;
+}
 
 static void consoleTick(void* app)
 {
@@ -453,6 +463,10 @@ static void sfxTick(void* app)
 static void musicTick(void* app)
 {
     music_tick(app);
+}
+static void cardTick(void* app)
+{
+    card_tick(app);
 }
 
 static void spriteScanline(tic_mem* tic, s32 row, void* data)
@@ -1022,6 +1036,54 @@ void gotoCode(Studio* studio)
 {
     studioGoto(studio, TIC_CODE_MODE, StudioGoScreen);
 }
+
+// The cart screen's host side: the code editor follows its files, and its
+// deletes ask first.
+static void cardOpenFile(void* host, const char* name)
+{
+    Studio* studio = host;
+
+    gotoCode(studio);
+    codeOpenFile(studio->code, name);
+}
+
+static void cardChanged(void* host)
+{
+    Studio* studio = host;
+
+    codeCartChanged(studio->code);
+}
+
+static void cardRenamed(void* host, const char* from, const char* to)
+{
+    Studio* studio = host;
+    const char* open = codeOpenFileName(studio->code);
+
+    if(open && strcmp(open, from) == 0)
+        codeOpenFile(studio->code, to);
+}
+
+static struct
+{
+    CardConfirmDone done;
+    void* data;
+} CardAsking;
+
+static void cardConfirmed(Studio* studio, bool yes, void* data)
+{
+    (void)studio;
+    (void)data;
+
+    if(CardAsking.done)
+        CardAsking.done(CardAsking.data, yes);
+}
+
+static void cardConfirm(void* host, const char** rows, s32 count, CardConfirmDone done, void* data)
+{
+    CardAsking.done = done;
+    CardAsking.data = data;
+    confirmDialog(host, rows, count, cardConfirmed, NULL);
+}
 #endif
 
 #if defined(BUILD_SURF)
@@ -1325,6 +1387,12 @@ static void studioApply(Studio* studio, ModeState* state, const ModeAction* acti
 {
     EditorMode from = studio->mode;
 
+#if defined(BUILD_EDITORS)
+    // the run and the other screens read the cart's code
+    if(from == TIC_CODE_MODE)
+        codeFlush(studio->code);
+#endif
+
     if(action->pauseCore)
         tic_core_pause(studio->tic);
 
@@ -1405,6 +1473,9 @@ static void studioEscape(Studio* studio)
 
 #if defined(BUILD_EDITORS)
     if(studio->mode == TIC_CODE_MODE && codePickerEscape(studio->code))
+        return;
+
+    if(studio->mode == TIC_CARD_MODE && card_escape(studio->card))
         return;
 
     if(studio->mode == TIC_CODE_MODE && studio->code->mode != TEXT_EDIT_MODE)
@@ -1665,6 +1736,7 @@ static CodeView codeFrame(Studio* studio, CodeBattle* battle)
                     .sidebar = options->codeSidebar,
                     .statusbar = options->codeStatusbar,
                     .minimap = options->codeMinimap,
+                    .singleFile = !options->codeAllFiles,
                 },
             .editorTop = getStudioEditorTop(studio),
             .battle = NULL,
@@ -1808,6 +1880,19 @@ static void refreshEditorView(Studio* studio)
             studio->musicView = musicFrame(studio);
             music_set_view(studio->banks.music[studio->bank.index.music], &studio->musicView);
             break;
+        case TIC_CARD_MODE:
+            studio->cardView = (CardView){
+                .frame =
+                    {
+                        .pointerOwned = menubar_owns_pointer(&studio->menubar, studio->tic),
+                        .captured = studio_keys_captured(studio),
+                    },
+                .editorTop = getStudioEditorTop(studio),
+                .script = tic_get_script(studio->tic),
+                .open = codeOpenFileName(studio->code),
+            };
+            card_set_view(studio->card, &studio->cardView);
+            break;
         default:
             break;
     }
@@ -1879,6 +1964,21 @@ static void initModules(Studio* studio)
         };
 
     studio->mapView = (MapView){0};
+
+    CardDeps cardDeps =
+        {
+            .host = studio,
+            .tic = tic,
+            .mouse = studio->mouse.state,
+            .openFile = cardOpenFile,
+            .changed = cardChanged,
+            .renamed = cardRenamed,
+            .confirm = cardConfirm,
+        };
+
+    initCard(studio->card, &cardDeps);
+    studio->cardView = (CardView){.script = tic_get_script(tic)};
+    card_set_view(studio->card, &studio->cardView);
 
     SfxDeps sfxDeps =
         {
@@ -2177,6 +2277,8 @@ void saveProject(Studio* studio)
 {
     if(getConfig(studio)->trim) trimWhitespace(studio->code);
 
+    codeFlush(studio->code);
+
     studioSaveCart(studio, NULL, onProjectSaved, studio);
 }
 
@@ -2352,6 +2454,11 @@ void studioCodeViewToggle(Studio* studio, CodeViewOption option)
         case CodeViewMinimap:
             // applyView must see the change to slide the column.
             options->codeMinimap = !options->codeMinimap;
+            break;
+
+        case CodeViewAllFiles:
+            // the editor switches at its next tick
+            options->codeAllFiles = !options->codeAllFiles;
             break;
     }
 
@@ -2638,7 +2745,7 @@ static void processShortcuts(Studio* studio)
             {
                 // F1's editor carries the "just switched" flag; the rest are uniform.
                 for(s32 i = 1; i < COUNT_OF(Modes); i++)
-                    if(keyboard_pressed_once(studio->tic, Apps[Modes[i]].hotkey))
+                    if(Apps[Modes[i]].hotkey != tic_key_unknown && keyboard_pressed_once(studio->tic, Apps[Modes[i]].hotkey))
                     {
                         studioGoto(studio, Modes[i], StudioGoScreen);
                         break;
@@ -3127,7 +3234,7 @@ static void doCodeImport(Studio* studio)
                     s32 y = atoi(sep + 1);
 
                     s32 offset = (s32)(end - code.data + 1);
-                    memcpy(studio->code->text.src, code.data + offset, sizeof(tic_code) - offset);
+                    memcpy(studio->tic->cart.code.data, code.data + offset, sizeof(tic_code) - offset);
                     if(x == 0 && y == 0)
                     {
                         if(studio->mode != TIC_RUN_MODE)
@@ -3532,6 +3639,7 @@ void studio_delete(Studio* studio)
         freeCode(studio->code);
         console_free(studio->console);
         freeWorld(studio->world);
+        freeCard(studio->card);
 
         FREE(studio->anim.show.items);
         FREE(studio->anim.hide.items);
@@ -3840,6 +3948,7 @@ Studio* studio_create(s32 argc, char** argv, s32 samplerate, tic80_pixel_color_f
 
         studio->code = calloc(1, sizeof(Code));
         studio->world = calloc(1, sizeof(World));
+        studio->card = calloc(1, sizeof(Card));
 
         studio->anim.show = (Movie)MOVIE_DEF(STUDIO_ANIM_TIME, setPopupWait,
                                              {

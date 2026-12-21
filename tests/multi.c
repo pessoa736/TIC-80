@@ -410,6 +410,25 @@ static void testNoDisk(tic_mem* tic)
     puts("no disk ok");
 }
 
+// A data file is in the cart but runs nowhere: require refuses it, and a
+// cart with one is not joined for the official players.
+static void testDataFiles(tic_mem* tic)
+{
+    run(tic,
+        "-- script: lua\n"
+        "trace(pcall(require, 'levels'))\n"
+        "trace(select(2, pcall(require, 'levels')):match('data file') ~= nil)\n"
+        "function TIC() end\n"
+        "-- @@@ file: levels.txt\n"
+        "this is not code {\n");
+    expect("false\ntrue\n");
+
+    const char* reason = NULL;
+    assert(!tic_core_flatten("-- script: lua\n-- @@@ file: levels.txt\n1,2\n", Lua53, &reason) && reason);
+
+    puts("data files ok");
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -438,6 +457,7 @@ int main(void)
     testBridgeErrors(tic);
     testFlatten(tic);
     testNoDisk(tic);
+    testDataFiles(tic);
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif

@@ -170,6 +170,7 @@ extern "C"
             bool codeSidebar;
             bool codeStatusbar;
             bool codeMinimap;
+            bool codeAllFiles; // the whole code, not one file at a time
             bool autohide;
             bool compactBar;
 #endif

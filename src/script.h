@@ -117,6 +117,10 @@ const char* tic_script_file_line(const char* line, s32* size);
 // The language of a file named name.ext: the main file's when it has no
 // extension or one no language claims, then the version its own header asks.
 const tic_script* tic_script_for_file(const char* name, s32 size, const tic_script* main, const char* code);
+
+// A file of data, not code: .txt, .json or .csv. It has no language, and
+// tic_script_for_file is not asked for it.
+bool tic_script_data_file(const char* name, s32 size);
 void tic_add_script(const tic_script* script);
 void tic_add_script_version(const tic_script* script, const char* version);
 const tic_script** tic_scripts();

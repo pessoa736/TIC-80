@@ -1954,6 +1954,100 @@ static void testTabSizeChange(void)
     assert(Code_.text.cursor.position == Tic->cart.code.data + 13);
 }
 
+static void testSingleFile(void)
+{
+    setup("print(1)\n-- @@@ file: b.txt\nhello\n-- @@@ file: c.txt\nbye");
+
+    View.options.singleFile = true;
+    frame();
+
+    assert(Code_.file.on);
+    assert(strcmp(codeOpenFileName(&Code_), "main") == 0);
+    assert(strcmp(Code_.text.src, "print(1)") == 0);
+
+    // typing lands in the file's place in the cart
+    Code_.text.cursor.position = Code_.text.src + 8;
+    typeFrame('X');
+    assert(strcmp(Tic->cart.code.data, "print(1)X\n-- @@@ file: b.txt\nhello\n-- @@@ file: c.txt\nbye") == 0);
+
+    modFrame(tic_key_ctrl, tic_key_pagedown);
+    assert(strcmp(Code_.text.src, "hello") == 0);
+
+    // a line break at its end stays the file's, apart from the one before the
+    // next file line
+    Code_.text.cursor.position = Code_.text.src + 5;
+    keyFrame(tic_key_return);
+    assert(strcmp(Code_.text.src, "hello\n") == 0);
+    assert(strstr(Tic->cart.code.data, "hello\n\n-- @@@ file: c.txt\n"));
+    idleFrames(2);
+    assert(strcmp(Code_.text.src, "hello\n") == 0);
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Code_.text.src, "hello") == 0);
+    assert(strstr(Tic->cart.code.data, "\nhello\n-- @@@ file: c.txt\n"));
+
+    // the room left is the chunk's less the other files and the line break
+    assert(Code_.text.limit == MAX_CODE - (strlen(Tic->cart.code.data) - strlen("hello\n")) - 1);
+
+    assert(codeOpenFile(&Code_, "c.txt"));
+    assert(strcmp(Code_.text.src, "bye") == 0);
+    assert(!codeOpenFile(&Code_, "nope.txt"));
+
+    // a change from outside the editor wins
+    strcpy(strstr(Tic->cart.code.data, "bye"), "ciao");
+    frame();
+    assert(strcmp(Code_.text.src, "ciao") == 0);
+
+    // a deleted file leaves the main one open
+    *strstr(Tic->cart.code.data, "\n-- @@@ file: c.txt") = '\0';
+    frame();
+    assert(strcmp(codeOpenFileName(&Code_), "main") == 0);
+
+    // the runner's lines are the whole code's
+    codeSetErrorLine(&Code_, 2);
+    assert(strcmp(codeOpenFileName(&Code_), "b.txt") == 0);
+    assert(Code_.errorLine == 0);
+
+    codeGotoLine(&Code_, 0);
+    assert(strcmp(codeOpenFileName(&Code_), "main") == 0);
+
+    // a file line typed in makes a new file
+    Code_.text.cursor.position = Code_.text.src + strlen(Code_.text.src);
+    for(const char* c = "\n-- @@@ file: d.txt\nnew"; *c; c++)
+        *c == '\n' ? keyFrame(tic_key_return) : typeFrame(*c);
+    idleFrames(2);
+    // the editor followed the caret into the new file
+    assert(strcmp(codeOpenFileName(&Code_), "d.txt") == 0);
+    assert(strcmp(Code_.text.src, "new") == 0);
+    assert(strcmp(Tic->cart.code.data, "print(1)X\n-- @@@ file: d.txt\nnew\n-- @@@ file: b.txt\nhello") == 0);
+
+    // a file line still being typed waits for the caret to leave it
+    assert(codeOpenFile(&Code_, "main"));
+    Code_.text.cursor.position = Code_.text.src + strlen(Code_.text.src);
+    keyFrame(tic_key_return);
+    for(const char* c = "-- @@@ file: e"; *c; c++)
+        typeFrame(*c);
+    idleFrames(2);
+    assert(!strstr(Tic->cart.code.data, "file: e"));
+    codeFlush(&Code_);
+    assert(strstr(Tic->cart.code.data, "print(1)X\n-- @@@ file: e\n-- @@@ file: d.txt"));
+    assert(codeOpenFile(&Code_, "e"));
+    assert(strcmp(Code_.text.src, "") == 0);
+
+    // the whole code again, the caret where it was
+    assert(codeOpenFile(&Code_, "b.txt"));
+    View.options.singleFile = false;
+    frame();
+    assert(!Code_.file.on && codeOpenFileName(&Code_) == NULL);
+    assert(Code_.text.src == Tic->cart.code.data);
+    assert(Code_.text.cursor.position == strstr(Tic->cart.code.data, "hello"));
+    assert(Code_.text.limit == MAX_CODE);
+
+    assert(codeOpenFile(&Code_, "d.txt"));
+    assert(Code_.text.cursor.position == strstr(Tic->cart.code.data, "new"));
+
+    puts("single file ok");
+}
+
 int main(void)
 {
     Tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -1985,6 +2079,7 @@ int main(void)
     testSelectionDragScroll();
     testPageColumns();
     testTabSizeChange();
+    testSingleFile();
 
     free(Clipboard);
     tic_core_close(Tic);

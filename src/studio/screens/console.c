@@ -5003,7 +5003,16 @@ static void onHelp_files(Console* console)
               "Errors name the line of the cart, whatever the file.\n"
               "\n"
               "export html, win and mac join the files into one script when\n"
-              "they are all Lua 5.3 or all JS, so official players run them.");
+              "they are all Lua 5.3 or all JS, so official players run them.\n"
+              "\n"
+              "The card screen (the memory card on the bar, ALT+6) shows the\n"
+              "cart as a memory card: every file takes 1 KB blocks of its 64\n"
+              "(512 in PRO). It makes (INS, SHIFT+INS for .txt .json .csv\n"
+              "data), renames (F2), copies (CTRL+D), deletes (DEL) and opens\n"
+              "(ENTER) files. Data files are read, not run.\n"
+              "\n"
+              "The code editor shows one file at a time: CTRL+PGUP/PGDN step\n"
+              "through them, and ALL FILES in its menu shows the whole code.");
 }
 
 static void onHelp_license(Console* console)

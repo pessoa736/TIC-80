@@ -100,4 +100,5 @@ enum
     tic_icon_palette = 152,
     tic_icon_tinyminus = 153,
     tic_icon_tinyplus = 154,
+    tic_icon_card = 155,
 };

@@ -119,6 +119,7 @@ void text_init(Text* text, char* buffer, TextOptions options, bool (*historyEnab
         .state = calloc(TIC_CODE_SIZE, sizeof(CodeState)),
         .cursor = {.position = buffer, .selection = NULL, .column = 0},
         .options = options,
+        .limit = MAX_CODE,
         .historyEnabled = historyEnabled,
         .host = host,
     };
@@ -878,7 +879,7 @@ void deleteCode(Text* text, char* start, char* end)
 void insertCodeSize(Text* text, char* dst, const char* src, s32 size)
 {
     // The cap holds here, wherever the caller's own check sits.
-    if(size <= 0 || strlen(text->src) + (size_t)size > (size_t)MAX_CODE)
+    if(size <= 0 || strlen(text->src) + (size_t)size > text->limit)
         return;
 
     s32 restSize = (s32)strlen(dst) + 1;
@@ -1064,7 +1065,7 @@ static void inputSymbolBase(Text* text, char sym)
     const bool pairDelimiter = (useStructuredEdit || text->options.autoDelimiters) && isOpeningDelimiter;
     const bool pairQuote = useStructuredEdit && isdoublequote(sym);
 
-    if(codeSize + ((pairDelimiter || pairQuote) ? 2 : 1) > MAX_CODE)
+    if(codeSize + ((pairDelimiter || pairQuote) ? 2 : 1) > text->limit)
         return;
 
     if(pairDelimiter)
@@ -1138,10 +1139,10 @@ s32 insertTab(Text* text, char* line_start, char* pos)
     const size_t codeSize = strlen(text->src);
 
     // A cart may carry more code than this build's cap allows.
-    if(codeSize >= MAX_CODE)
+    if(codeSize >= text->limit)
         return 0;
 
-    const s32 room = (s32)(MAX_CODE - codeSize);
+    const s32 room = (s32)(text->limit - codeSize);
 
     if(useSpacesForTab(text))
     {
@@ -1341,7 +1342,7 @@ bool text_sexpify(Text* text)
     if(start == NULL || end == NULL)
         return false;
 
-    if(strlen(text->src) + 2 > MAX_CODE)
+    if(strlen(text->src) + 2 > text->limit)
         return false;
 
     insertCode(text, start, (const char[]){'(', '\0'});
@@ -1467,7 +1468,7 @@ void commentLine(Text* text)
     // every non-blank line already commented makes this an uncomment
     bool commentAll = !(firstText >= 0 && allCommented);
 
-    if(commentAll && strlen(text->src) + lines * size >= MAX_CODE)
+    if(commentAll && strlen(text->src) + lines * size >= text->limit)
         return;
 
     // each edit is made before the next line is found, so the walk follows
@@ -1515,7 +1516,7 @@ bool text_duplicate_line(Text* text)
     {
         s32 size = getLineSize(start) + 1;
 
-        if(strlen(text->src) + size > MAX_CODE)
+        if(strlen(text->src) + size > text->limit)
             return false;
 
         insertCodeSize(text, start, start, size);
@@ -1606,7 +1607,7 @@ void toggleBookmark(Text* text, char* pos)
         const size_t commentSize = strlen(comment);
         const size_t prefixSize = commentSize + STRLEN(" @@@ ") + STRLEN(BookmarkNote) + 1;
 
-        if(prefixSize > sizeof prefix || strlen(text->src) + prefixSize > (size_t)MAX_CODE)
+        if(prefixSize > sizeof prefix || strlen(text->src) + prefixSize > text->limit)
             return;
 
         memcpy(prefix, comment, commentSize);

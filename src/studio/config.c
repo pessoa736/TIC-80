@@ -274,6 +274,9 @@ static void loadOptions(Config* config)
                 if(json_has("codeMinimap", 0))
                     options->codeMinimap = json_bool("codeMinimap", 0);
 
+                if(json_has("codeAllFiles", 0))
+                    options->codeAllFiles = json_bool("codeAllFiles", 0);
+
                 if(json_has("autohide", 0))
                     options->autohide = json_bool("autohide", 0);
 
@@ -331,6 +334,7 @@ static void saveOptions(Config* config)
             "\"codeSidebar\":%s, "
             "\"codeStatusbar\":%s, "
             "\"codeMinimap\":%s, "
+            "\"codeAllFiles\":%s, "
             "\"autohide\":%s, "
             "\"compactBar\":%s"
 #endif
@@ -363,6 +367,7 @@ static void saveOptions(Config* config)
             bool2str(options->codeSidebar),
             bool2str(options->codeStatusbar),
             bool2str(options->codeMinimap),
+            bool2str(options->codeAllFiles),
             bool2str(options->autohide),
             bool2str(options->compactBar)
 #endif

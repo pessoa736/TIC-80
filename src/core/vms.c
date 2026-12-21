@@ -75,7 +75,9 @@ static void addFile(struct tic_vms* vms, const char* name, s32 size, const tic_s
 
     tic_cart_file* file = &vms->files[vms->count];
     *file = (tic_cart_file){.code = code};
-    file->script = vms->count++ == 0 ? main : tic_script_for_file(name, size, main, code);
+    // a data file has no language: it is read, not run
+    file->script = vms->count++ == 0 ? main : tic_script_data_file(name, size) ? NULL
+                                                                               : tic_script_for_file(name, size, main, code);
 
     s32 length = size;
 
@@ -253,6 +255,9 @@ const tic_cart_file* tic_core_require(tic_mem* memory, const char* name)
 
     const s32 index = (s32)(file - core->vms->files);
 
+    if(!file->script)
+        return NULL;
+
     if(core->vms->state[index].started)
         return core->vms->state[index].vm ? file : NULL;
 
@@ -266,7 +271,7 @@ bool tic_core_call(tic_mem* memory, const tic_cart_file* file, const char* func,
 
     *ret = (tic_value){.type = tic_value_nil};
 
-    if(!vms || argc > TIC_CALL_ARGS || !file->script->call)
+    if(!vms || argc > TIC_CALL_ARGS || !file->script || !file->script->call)
         return false;
 
     void* vm = vms->state[file - vms->files].vm;
@@ -446,7 +451,9 @@ char* tic_core_flatten(const char* code, const tic_script* main, const char** re
     if(vms->count > 1)
     {
         for(s32 i = 1; i < vms->count && !*reason; i++)
-            if(vms->files[i].script != main)
+            if(!vms->files[i].script)
+                *reason = "it has data files, which only this fork reads";
+            else if(vms->files[i].script != main)
                 *reason = "its files are in more than one language";
 
         const bool lua = strcmp(main->name, "lua") == 0;

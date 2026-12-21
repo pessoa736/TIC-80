@@ -494,3 +494,18 @@ const tic_script* tic_script_for_file(const char* name, s32 size, const tic_scri
 
     return script;
 }
+
+bool tic_script_data_file(const char* name, s32 size)
+{
+    static const char* const Data[] = {".txt", ".json", ".csv"};
+
+    for(s32 i = 0; i < COUNT_OF(Data); i++)
+    {
+        const s32 len = (s32)strlen(Data[i]);
+
+        if(size > len && memcmp(name + size - len, Data[i], len) == 0)
+            return true;
+    }
+
+    return false;
+}

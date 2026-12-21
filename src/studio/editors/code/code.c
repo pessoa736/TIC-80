@@ -217,6 +217,8 @@ static void drawStatus(Code* code)
 }
 
 static void updateEditor(Code* code);
+static void fileSync(Code* code);
+static void stepFile(Code* code, s32 delta);
 static s32 getVisualCursorColumn(Code* code);
 static void escape(Code* code);
 
@@ -659,9 +661,13 @@ static void updateEditor(Code* code)
     code->cursor.delay = TEXT_CURSOR_DELAY;
 
     code->status.lineCount = getLinesCount(&code->text);
-    sprintf(code->status.line, "line %i/%i col %i", line + 1, code->status.lineCount + 1, column + 1);
+    if(code->file.on)
+        snprintf(code->status.line, sizeof code->status.line, "%.20s %i/%i:%i", code->file.name, line + 1, code->status.lineCount + 1, column + 1);
+    else
+        sprintf(code->status.line, "line %i/%i col %i", line + 1, code->status.lineCount + 1, column + 1);
     {
-        s32 codeLen = (s32)strlen(code->text.src);
+        // one file counts with the others: they share the code chunk
+        s32 codeLen = (s32)strlen(code->text.src) + (code->file.on ? (s32)(MAX_CODE - code->text.limit) : 0);
         sprintf(code->status.size, "size %i/%i", codeLen, (s32)MAX_CODE);
         code->status.color = codeLen > (s32)MAX_CODE ? tic_color_red : tic_color_white;
     }
@@ -901,12 +907,12 @@ static void copyFromClipboard(Code* code, bool killSelection)
                 {
                     size_t codeSize = strlen(code->text.src);
 
-                    if(codeSize >= MAX_CODE)
+                    if(codeSize >= code->text.limit)
                         return;
 
-                    if(codeSize + size > MAX_CODE)
+                    if(codeSize + size > code->text.limit)
                     {
-                        size = MAX_CODE - codeSize;
+                        size = code->text.limit - codeSize;
 
                         // The cut keeps a whole character, not half its bytes.
                         size = (size_t)(text_snap(clipboard, clipboard + size) - clipboard);
@@ -1320,7 +1326,7 @@ static void pickerInsert(void* host, const char* text)
     const size_t base = strlen(code->text.src) -
                         (selected ? (size_t)(MAX(sel, pos) - MIN(sel, pos)) : 0);
 
-    if(size <= 0 || base + (size_t)size > (size_t)MAX_CODE)
+    if(size <= 0 || base + (size_t)size > code->text.limit)
         return;
 
     if(selected)
@@ -1472,6 +1478,7 @@ static void viRunGame(void* host)
 {
     Code* code = host;
 
+    codeFlush(code);
     code->deps.runGame(code->deps.host);
 }
 
@@ -1479,6 +1486,7 @@ static void viSaveProject(void* host)
 {
     Code* code = host;
 
+    codeFlush(code);
     code->deps.saveProject(code->deps.host);
 }
 
@@ -1670,6 +1678,10 @@ static void processKeyboard(Code* code)
                 sexpify(code);
             else if(keyPressed(code, tic_key_k))
                 deleteLine(code);
+            else if(keyPressed(code, tic_key_pageup))
+                stepFile(code, -1);
+            else if(keyPressed(code, tic_key_pagedown))
+                stepFile(code, 1);
             else if(keyPressed(code, tic_key_space))
                 emacsMode ? toggleMark(code) : noop;
             else if(keyPressed(code, tic_key_l))
@@ -2131,7 +2143,7 @@ static void textReplaceTick(Code* code)
             size_t src_length = strlen(code->text.src);
             while(pos != NULL)
             {
-                if(strlen(code->text.src) + strlen(code->popup.offset) - strlen(code->popup.text) > MAX_CODE)
+                if(strlen(code->text.src) + strlen(code->popup.offset) - strlen(code->popup.text) > code->text.limit)
                     break;
 
                 deleteCode(&code->text, pos, pos + strlen(code->popup.text));
@@ -2506,13 +2518,343 @@ void code_set_view(Code* code, const CodeView* view)
     code->view = view;
 }
 
+// One file at a time. The editor's buffer holds the open file; the cart's
+// code holds every file. fileSync runs before and after each tick: the side
+// that changed since the last sync wins, and the cart wins when both did (a
+// cart screen action, the console, a git pull).
+
+static const tic_script* mainScript(Code* code)
+{
+    return code->view->options.script ? code->view->options.script : tic_get_script(code->tic);
+}
+
+static char* cartCode(Code* code)
+{
+    return code->tic->cart.code.data;
+}
+
+static s32 listFiles(Code* code, CartFile* files)
+{
+    return cartfiles_list(cartCode(code), mainScript(code), files, CARTFILES_MAX);
+}
+
+static s32 findFile(const CartFile* files, s32 count, const char* name)
+{
+    for(s32 i = 0; i < count; i++)
+        if(strcmp(files[i].name, name) == 0)
+            return i;
+
+    return -1;
+}
+
+// The file holding a line of the whole code: a file line belongs to the file
+// before it.
+static s32 fileAtLine(const CartFile* files, s32 count, s32 line)
+{
+    s32 index = 0;
+
+    for(s32 i = 1; i < count; i++)
+        if(files[i].firstLine <= line)
+            index = i;
+
+    return index;
+}
+
+// The editor shows a file without the line break a file line after it needs.
+static s32 viewSize(const char* src, const CartFile* files, s32 count, s32 index)
+{
+    s32 size = files[index].end - files[index].start;
+
+    if(index + 1 < count && size && src[files[index].end - 1] == '\n')
+        size--;
+
+    return size;
+}
+
+static u64 viewHash(const char* data, s32 size)
+{
+    u64 hash = 14695981039346656037ull;
+
+    for(s32 i = 0; i < size; i++)
+        hash = (hash ^ (u8)data[i]) * 1099511628211ull;
+
+    return hash;
+}
+
+// Where the open file is in the cart, and how much it may grow.
+static void noteFile(Code* code, const CartFile* files, s32 count, s32 index)
+{
+    const char* src = cartCode(code);
+    const s32 total = (s32)strlen(src);
+    const s32 others = total - (files[index].end - files[index].start);
+    const s32 room = (s32)MAX_CODE - others - (index + 1 < count ? 1 : 0);
+
+    snprintf(code->file.name, sizeof code->file.name, "%s", files[index].name);
+    code->file.index = index;
+    code->file.count = count;
+    code->file.firstLine = files[index].firstLine;
+    code->file.total = total;
+    code->file.hash = viewHash(src + files[index].start, viewSize(src, files, count, index));
+    code->text.limit = room > 0 ? (size_t)room : 0;
+}
+
+static void textReset(Code* code, char* buffer, s32 caret)
+{
+    TextOptions options = code->text.options;
+
+    text_free(&code->text);
+    text_init(&code->text, buffer, options, textHistoryEnabled, code);
+
+    const s32 size = (s32)strlen(buffer);
+    caret = caret < 0 ? 0 : caret > size ? size
+                                         : caret;
+    code->text.cursor.position = text_snap(buffer, buffer + caret);
+
+    // Every pointer into the old buffer goes.
+    code->mode = TEXT_EDIT_MODE;
+    code->anim.movie = resetMovie(&code->anim.idle);
+    code->popup.prevPos = code->popup.prevSel = code->popup.offset = NULL;
+    code->matchedDelim = NULL;
+    code->sidebar.size = 0;
+    code->errorLine = -1;
+    picker_hide(&code->picker);
+}
+
+static void loadFile(Code* code, const CartFile* files, s32 count, s32 index, s32 caret)
+{
+    const char* src = cartCode(code);
+    const s32 size = viewSize(src, files, count, index);
+    const bool other = strcmp(code->file.name, files[index].name) != 0;
+
+    memcpy(code->file.buf, src + files[index].start, size);
+    code->file.buf[size] = '\0';
+
+    textReset(code, code->file.buf, caret);
+    noteFile(code, files, count, index);
+
+    if(other)
+        code->scroll.x = code->scroll.y = 0;
+
+    update(code);
+}
+
+// The caret on a file line: the line is being typed, and the file it would
+// make waits until the caret leaves it.
+static bool caretOnFileLine(Code* code)
+{
+    s32 size = 0;
+    return tic_script_file_line(getLineByPos(&code->text, code->text.cursor.position), &size) != NULL;
+}
+
+static void fileWrite(Code* code, bool force)
+{
+    if(!code->file.on)
+        return;
+
+    CartFile files[CARTFILES_MAX];
+    const s32 count = listFiles(code, files);
+    const s32 index = findFile(files, count, code->file.name);
+    const s32 caret = (s32)(code->text.cursor.position - code->file.buf);
+
+    // gone, or the main file took another language's name
+    if(index < 0)
+    {
+        loadFile(code, files, count, 0, 0);
+        return;
+    }
+
+    char* src = cartCode(code);
+    const s32 size = viewSize(src, files, count, index);
+
+    if(viewHash(src + files[index].start, size) != code->file.hash)
+    {
+        loadFile(code, files, count, index, caret);
+        return;
+    }
+
+    const size_t length = strlen(code->file.buf);
+
+    if(length != (size_t)size || memcmp(code->file.buf, src + files[index].start, length) != 0)
+    {
+        if(!force && caretOnFileLine(code))
+            return;
+
+        // a file line after it keeps its own line break
+        const bool last = index + 1 == count;
+        const s32 start = files[index].start;
+
+        if(!last)
+            code->file.buf[length] = '\n', code->file.buf[length + 1] = '\0';
+
+        cartfiles_replace(src, MAX_CODE, mainScript(code), index, code->file.buf);
+        code->file.buf[length] = '\0';
+
+        const s32 again = listFiles(code, files);
+        const s32 now = findFile(files, again, code->file.name);
+
+        if(now >= 0 && viewSize(src, files, again, now) == (s32)length)
+            noteFile(code, files, again, now);
+        else
+        {
+            // A file line typed into the file made a new file: the editor
+            // follows the caret into the file that holds it now.
+            const s32 offset = start + caret;
+            s32 holder = 0;
+
+            for(s32 i = 1; i < again; i++)
+                if(files[i].start <= offset)
+                    holder = i;
+
+            loadFile(code, files, again, holder, offset - files[holder].start);
+            return;
+        }
+
+        updateEditor(code);
+    }
+    else
+        noteFile(code, files, count, index);
+}
+
+static void fileSync(Code* code)
+{
+    fileWrite(code, false);
+}
+
+void codeFlush(Code* code)
+{
+    fileWrite(code, true);
+}
+
+static void setSingleFile(Code* code, bool on)
+{
+    if(code->file.on == on)
+        return;
+
+    CartFile files[CARTFILES_MAX];
+    s32 count = listFiles(code, files);
+
+    if(on)
+    {
+        if(!code->file.buf && !(code->file.buf = malloc(MAX_CODE + 2)))
+            return;
+
+        const s32 offset = (s32)(code->text.cursor.position - code->text.src);
+        s32 line = 0;
+        getCursorPosition(code, NULL, &line);
+
+        const s32 index = fileAtLine(files, count, line);
+
+        code->file.on = true;
+        code->file.name[0] = '\0';
+        loadFile(code, files, count, index, offset - files[index].start);
+        centerScroll(code);
+        updateEditor(code);
+    }
+    else
+    {
+        codeFlush(code);
+        count = listFiles(code, files);
+
+        const s32 index = MAX(findFile(files, count, code->file.name), 0);
+        const s32 offset = files[index].start + (s32)(code->text.cursor.position - code->file.buf);
+
+        code->file.on = false;
+        code->text.limit = MAX_CODE;
+        textReset(code, cartCode(code), offset);
+        update(code);
+        centerScroll(code);
+        updateEditor(code);
+    }
+}
+
+// A line of the whole code, as the runner and the console name it, in the
+// editor: in one-file mode its file opens.
+static s32 editorLine(Code* code, s32 line)
+{
+    if(!code->file.on || line < 0)
+        return line;
+
+    codeFlush(code);
+
+    CartFile files[CARTFILES_MAX];
+    const s32 count = listFiles(code, files);
+    const s32 index = fileAtLine(files, count, line);
+
+    if(strcmp(files[index].name, code->file.name) != 0)
+        loadFile(code, files, count, index, 0);
+
+    return MAX(line - files[index].firstLine, 0);
+}
+
+bool codeOpenFile(Code* code, const char* name)
+{
+    codeFlush(code);
+
+    CartFile files[CARTFILES_MAX];
+    const s32 count = listFiles(code, files);
+    const s32 index = findFile(files, count, name);
+
+    if(index < 0)
+        return false;
+
+    if(code->file.on)
+    {
+        if(strcmp(files[index].name, code->file.name) != 0)
+            loadFile(code, files, count, index, 0);
+    }
+    else
+    {
+        code->text.cursor.position = code->text.src + files[index].start;
+        code->text.cursor.selection = NULL;
+        updateColumn(&code->text);
+        updateEditor(code);
+        centerScroll(code);
+        updateEditor(code);
+    }
+
+    return true;
+}
+
+void codeCartChanged(Code* code)
+{
+    if(code->file.on)
+        return;
+
+    const s32 offset = (s32)(code->text.cursor.position - code->text.src);
+
+    textReset(code, cartCode(code), offset);
+    update(code);
+}
+
+const char* codeOpenFileName(Code* code)
+{
+    return code->file.on ? code->file.name : NULL;
+}
+
+static void stepFile(Code* code, s32 delta)
+{
+    if(!code->file.on)
+        return;
+
+    codeFlush(code);
+
+    CartFile files[CARTFILES_MAX];
+    const s32 count = listFiles(code, files);
+    const s32 index = (code->file.index + delta + count) % count;
+
+    if(index != code->file.index)
+        loadFile(code, files, count, index, 0);
+}
+
 void codeSetErrorLine(Code* code, s32 line)
 {
-    code->errorLine = line;
+    code->errorLine = editorLine(code, line);
 }
 
 void codeGotoLine(Code* code, s32 line)
 {
+    line = editorLine(code, line);
+
     s32 lines = getLinesCount(&code->text);
 
     if(line < 0)
@@ -2543,6 +2885,10 @@ void code_tick(Code* code)
     // re-initialising the editor; apply them before anything reads them.
     applyView(code);
     updateTextOptions(code);
+
+    // A byte battle reloads the whole code from its file.
+    setSingleFile(code, code->view->options.singleFile && !code->view->battle);
+    fileSync(code);
 
     // A click that misses the open popup leaves it, as ESC does.
     {
@@ -2595,6 +2941,8 @@ void code_tick(Code* code)
         case TEXT_BOOKMARK_MODE: textBookmarkTick(code); break;
         case TEXT_OUTLINE_MODE: textOutlineTick(code); break;
     }
+
+    fileSync(code);
 
     code->tickCounter++;
 }
@@ -2709,6 +3057,7 @@ void initCode(Code* code, const CodeDeps* deps)
 {
     text_free(&code->text);
     freeAnim(code);
+    free(code->file.buf);
 
     tic_code* src = &deps->tic->cart.code;
 
@@ -2788,6 +3137,7 @@ void freeCode(Code* code)
     free(code->sidebar.items);
 
     text_free(&code->text);
+    free(code->file.buf);
 
     free(code);
 }

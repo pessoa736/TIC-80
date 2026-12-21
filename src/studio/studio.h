@@ -155,6 +155,7 @@ typedef enum
     TIC_WORLD_MODE,
     TIC_SFX_MODE,
     TIC_MUSIC_MODE,
+    TIC_CARD_MODE,
     TIC_MENU_MODE,
 #if defined(BUILD_SURF)
     TIC_SURF_MODE,
@@ -279,6 +280,7 @@ typedef enum
     CodeViewSidebar,
     CodeViewStatusbar,
     CodeViewMinimap,
+    CodeViewAllFiles,
 } CodeViewOption;
 
 void studioCodeViewToggle(Studio*, CodeViewOption);

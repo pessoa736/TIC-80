@@ -85,6 +85,10 @@ struct Text
 
     TextOptions options;
 
+    // The most bytes the text may hold: MAX_CODE, or less when the buffer is
+    // one file of a cart whose other files share the code chunk.
+    size_t limit;
+
     // Asked before a commit: a vi insert session holds its edits back until it
     // ends. The host is the editor.
     bool (*historyEnabled)(void* host);

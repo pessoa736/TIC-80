@@ -1653,6 +1653,8 @@ static JSValue js_require(JSContext* ctx, JSValueConst this_val, int argc, JSVal
         ; // given before
     else if(!file)
         result = JS_ThrowReferenceError(ctx, "the cart has no file '%s'", name);
+    else if(!file->script)
+        result = JS_ThrowTypeError(ctx, "'%s' is a data file: it is read, not run", name);
     else if(file->script == core->currentScript)
     {
         // the wrapper sits on the file's first line, which is a blank one

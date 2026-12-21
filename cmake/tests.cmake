@@ -229,6 +229,29 @@ if(BUILD_TESTS)
         tic80_add_test(cartree-test)
     endif()
 
+    # The files of a cart as the cart screen sees them.
+    if(BUILD_STATIC AND BUILD_WITH_LUA AND BUILD_WITH_JS)
+        add_executable(cartfiles-test
+            ${CMAKE_SOURCE_DIR}/tests/cartfiles.c
+            ${CMAKE_SOURCE_DIR}/src/studio/cartfiles.c
+        )
+        target_link_libraries(cartfiles-test PRIVATE tic80core)
+        target_include_directories(cartfiles-test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        tic80_add_test(cartfiles-test)
+
+        # The cart screen with a fake host.
+        add_executable(card-test
+            ${CMAKE_SOURCE_DIR}/tests/card.c
+            ${CMAKE_SOURCE_DIR}/src/studio/editors/card/card.c
+            ${CMAKE_SOURCE_DIR}/src/studio/cartfiles.c
+            ${CMAKE_SOURCE_DIR}/src/studio/keyboard.c
+            ${CMAKE_SOURCE_DIR}/src/studio/mouse.c
+        )
+        target_link_libraries(card-test PRIVATE tic80core)
+        target_include_directories(card-test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR})
+        tic80_add_test(card-test)
+    endif()
+
     # The cart's git repository, on local paths: commit, clone, push, pull,
     # merge and a conflict, with libgit2.
     if(BUILD_STATIC AND BUILD_WITH_LUA AND BUILD_GIT)
@@ -419,6 +442,7 @@ if(BUILD_TESTS)
     # records what the editor asks for.
     add_executable(code-editor-test
         ${CMAKE_SOURCE_DIR}/tests/code_editor.c
+        ${CMAKE_SOURCE_DIR}/src/studio/cartfiles.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/code.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/minimap.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/picker.c
