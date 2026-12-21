@@ -55,7 +55,7 @@ STRIP=$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip 2>/dev/null | hea
 # The version rule build/android/app/build.gradle carries: an exact vX.Y.Z tag
 # is that release, anything else takes the line and the commit count, and the
 # code follows the last release's patch so a snapshot installs over it.
-tag=$(git -C "$ROOT" describe --tags --exact-match HEAD 2>/dev/null || true)
+tag=$(git -C "$ROOT" describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)
 
 if echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
     major=$(echo "$tag" | cut -d. -f1 | tr -d v)
@@ -65,7 +65,8 @@ if echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
     [ "$code_patch" -lt 100 ] || code_patch=0
     VERSION_NAME=$major.$minor.$patch
 else
-    last=$(git -C "$ROOT" describe --tags --abbrev=0 HEAD 2>/dev/null | tr -d v || true)
+    # v tags only: this fork's fork-* releases are not versions
+    last=$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null | tr -d v || true)
 
     echo "$last" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
         { echo "apk.sh: no vX.Y.Z tag on HEAD or behind it; git fetch --tags" >&2; exit 1; }

@@ -94,8 +94,8 @@ if (ticVersionFile.exists()) {
 }
 
 def ticHasGit = ticGit(['log', '-1', '--format=%H']) != null
-def ticTag = ticHasGit ? ticGit(['describe', '--tags', '--exact-match', 'HEAD']) : null
-def ticLastTag = ticHasGit ? ticGit(['describe', '--tags', '--abbrev=0', 'HEAD']) : null
+def ticTag = ticHasGit ? ticGit(['describe', '--tags', '--exact-match', '--match', 'v[0-9]*', 'HEAD']) : null
+def ticLastTag = ticHasGit ? ticGit(['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD']) : null
 if (ticTag != null && ticTag ==~ /v\d{1,3}\.\d{1,3}\.\d{1,9}/) {
     def parts = ticTag.substring(1).tokenize('.')
     ticVersionMajor = parts[0] as int

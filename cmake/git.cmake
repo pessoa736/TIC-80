@@ -12,6 +12,15 @@ else()
 endif()
 
 option(BUILD_GIT "git in the editor, with libgit2" ${BUILD_GIT_DEFAULT})
+
+# A checkout without these submodules (some CI jobs fetch only the ones they
+# need) builds without git rather than failing.
+if(BUILD_GIT AND NOT (EXISTS ${CMAKE_SOURCE_DIR}/vendor/libgit2/CMakeLists.txt
+    AND (WIN32 OR APPLE OR EXISTS ${CMAKE_SOURCE_DIR}/vendor/mbedtls/framework/CMakeLists.txt)))
+    message(WARNING "vendor/libgit2 or vendor/mbedtls is not checked out (git submodule update --init --recursive): building without git")
+    set(BUILD_GIT OFF)
+endif()
+
 message("BUILD_GIT: ${BUILD_GIT}")
 
 if(BUILD_GIT)
@@ -62,6 +71,9 @@ if(BUILD_GIT)
     set(REGEX_BACKEND builtin)
     set(USE_HTTP_PARSER builtin)
     set(USE_ICONV OFF)
+    # nanosecond file times are for working folders, and the carts' repos are
+    # bare; libgit2's check for them also fails on some Linux toolchains
+    set(USE_NSEC OFF)
 
     add_subdirectory(${CMAKE_SOURCE_DIR}/vendor/libgit2 ${CMAKE_BINARY_DIR}/libgit2 EXCLUDE_FROM_ALL)
 
