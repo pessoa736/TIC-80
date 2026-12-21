@@ -46,6 +46,13 @@ if(BUILD_TESTS)
         tic80_add_test(lua55-test)
     endif()
 
+    if(BUILD_WITH_LUA AND BUILD_WITH_LUA55 AND BUILD_WITH_JS)
+        # Several files in one cart: modules, the bridge, error lines.
+        add_executable(multi-test ${CMAKE_SOURCE_DIR}/tests/multi.c)
+        target_link_libraries(multi-test PRIVATE lua lua55 js tic80core)
+        tic80_add_test(multi-test)
+    endif()
+
     if(BUILD_WITH_MOON)
         # The MoonScript binding's outline: the parser alone, no runtime.
         add_executable(moon-outline-test

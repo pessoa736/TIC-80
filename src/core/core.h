@@ -177,6 +177,21 @@ typedef struct
 struct tic_draw_cache;
 #endif
 
+// A cart holds up to TIC_CART_FILES files (script.h, tic_script_file_line).
+enum
+{
+    TIC_CART_FILES = 16,
+    TIC_CART_FILE_NAME = 32,
+    TIC_CALL_ARGS = 16,
+};
+
+typedef struct
+{
+    char name[TIC_CART_FILE_NAME]; // without the extension
+    const tic_script* script;
+    char* code; // behind as many line breaks as come before it in the cart
+} tic_cart_file;
+
 typedef struct
 {
     tic_mem memory; // it should be first
@@ -190,6 +205,10 @@ typedef struct
 
     void* currentVM;
     const tic_script* currentScript;
+
+    // The files of the running cart and one VM per language they use; the
+    // main file's VM is currentVM between calls (vms.c).
+    struct tic_vms* vms;
 
     struct
     {
@@ -240,7 +259,39 @@ typedef struct
 #endif
     } api;
 
+    // The cart's other files, for the bindings: they reach the core through
+    // this table, as through api, never by linking against it (core/vms.c).
+    struct
+    {
+        const tic_cart_file* (*find)(tic_mem* memory, const char* name);
+        const tic_cart_file* (*require)(tic_mem* memory, const char* name);
+        bool (*call)(tic_mem* memory, const tic_cart_file* file, const char* func, const tic_value* args, s32 argc, tic_value* ret);
+        const char* (*keep)(tic_mem* memory, const char* string);
+        bool (*library)(tic_mem* memory);
+    } files;
+
 } tic_core;
+
+bool tic_core_vms_init(tic_core* core, const char* code, const tic_script* script);
+void tic_core_vms_close(tic_core* core);
+
+// The file of the cart with that name, NULL for the main one or none.
+const tic_cart_file* tic_core_find_file(tic_mem* memory, const char* name);
+
+// Starts the VM of a file in another language than the caller's, once, and
+// runs the file in it. NULL when it cannot.
+const tic_cart_file* tic_core_require(tic_mem* memory, const char* name);
+
+// Calls a global function of a required file, in its VM.
+bool tic_core_call(tic_mem* memory, const tic_cart_file* file, const char* func, const tic_value* args, s32 argc, tic_value* ret);
+
+// Keeps a copy of a string a call returns, until the next call returns: a
+// binding gives its own string back right after.
+const char* tic_core_keep_string(tic_mem* memory, const char* string);
+
+// True while a VM starts for a file another one requires: a library, with no
+// TIC of its own.
+bool tic_core_starting_library(tic_mem* memory);
 
 void tic_core_tick_io(tic_mem* memory);
 void tic_core_set_keyboard_state(tic_mem* memory, const bool* keys);

@@ -1455,10 +1455,79 @@ static bool initWasm(tic_mem* tic, const char* code)
     m3_FindFunction(&MENU_function, runtime, MENU_FN);
     result = m3_FindFunction(&TIC_function, runtime, TIC_FN);
 
-    if(result)
+    // a file another one requires is a library, with no TIC of its own
+    if(result && !core->files.library(tic))
     {
         core->data->error(core->data->data, "Error: WASM must export a TIC function.");
         return false;
+    }
+
+    return true;
+}
+
+// The bridge to the cart's other files (core/vms.c): an exported function
+// takes numbers and gives back one number or nothing.
+static bool callWasm(tic_mem* tic, const char* name, const tic_value* args, s32 argc, tic_value* ret)
+{
+    tic_core* core = (tic_core*)tic;
+    IM3Function func = NULL;
+
+    if(m3_FindFunction(&func, core->currentVM, name))
+        return false;
+
+    if((s32)m3_GetArgCount(func) != argc)
+    {
+        *ret = (tic_value){.type = tic_value_string, .string = core->files.keep(tic, "wrong number of arguments for a WASM function")};
+        return false;
+    }
+
+    union
+    {
+        i32 i32;
+        i64 i64;
+        f32 f32;
+        f64 f64;
+    } values[TIC_CALL_ARGS], result = {0};
+
+    const void* argv[TIC_CALL_ARGS];
+
+    for(s32 i = 0; i < argc; i++)
+    {
+        const double number = args[i].type == tic_value_string ? 0 : args[i].number;
+
+        switch(m3_GetArgType(func, i))
+        {
+            case c_m3Type_i32: values[i].i32 = (i32)number; break;
+            case c_m3Type_i64: values[i].i64 = (i64)number; break;
+            case c_m3Type_f32: values[i].f32 = (f32)number; break;
+            default: values[i].f64 = number;
+        }
+
+        argv[i] = &values[i];
+    }
+
+    M3Result error = m3_Call(func, argc, argv);
+
+    if(error)
+    {
+        *ret = (tic_value){.type = tic_value_string, .string = core->files.keep(tic, error)};
+        return false;
+    }
+
+    if(m3_GetRetCount(func))
+    {
+        const void* retv[] = {&result};
+        m3_GetResults(func, 1, retv);
+
+        ret->type = tic_value_number;
+
+        switch(m3_GetRetType(func, 0))
+        {
+            case c_m3Type_i32: ret->number = result.i32; break;
+            case c_m3Type_i64: ret->number = (double)result.i64; break;
+            case c_m3Type_f32: ret->number = result.f32; break;
+            default: ret->number = result.f64;
+        }
     }
 
     return true;
@@ -1657,6 +1726,7 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Wasm) =
                 },
         },
 
+        .call = callWasm,
         .getOutline = getWasmOutline,
         .eval = evalWasm,
 

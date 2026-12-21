@@ -80,6 +80,8 @@
 #define luaapi_menu        lua55api_menu
 #define luaapi_close       lua55api_close
 #define luaapi_open        lua55api_open
+#define luaapi_files       lua55api_files
+#define luaapi_call        lua55api_call
 #define callLuaIntCallback lua55IntCallback
 #define parse_note         lua55_parse_note
 

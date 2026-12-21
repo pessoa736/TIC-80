@@ -214,6 +214,7 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Fennel) =
                 },
         },
 
+        .call = luaapi_call,
         .getOutline = getFennelOutline,
         .eval = evalFennel,
 

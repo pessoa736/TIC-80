@@ -37,3 +37,8 @@ void luaapi_bdr(tic_mem* tic, s32 row, void* data);
 void luaapi_menu(tic_mem* tic, s32 index, void* data);
 void luaapi_close(tic_mem* tic);
 void luaapi_open(lua_State* lua);
+
+// The cart's other files: require finds them, and luaapi_call is the binding's
+// side of the bridge (core/vms.c).
+void luaapi_files(tic_core* core);
+bool luaapi_call(tic_mem* tic, const char* func, const tic_value* args, s32 argc, tic_value* ret);

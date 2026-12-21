@@ -86,42 +86,37 @@ static bool isArray(JSContext* ctx, JSValueConst val)
     return result;
 }
 
-static void js_report_error(JSContext* ctx, JSValueConst exception_val)
+// The text of an exception, with its stack when it has one; NULL without
+// memory. Free it with free().
+static char* js_error_text(JSContext* ctx, JSValueConst exception_val)
 {
-    tic_core* core = getCore(ctx);
-    JSValue stack_val = JS_UNDEFINED;
+    JSValue stack_val = JS_IsError(exception_val) ? JS_GetPropertyStr(ctx, exception_val, "stack") : JS_UNDEFINED;
     const char* message = JS_ToCString(ctx, exception_val);
-    const char* stack = NULL;
+    const char* stack = JS_IsUndefined(stack_val) ? NULL : JS_ToCString(ctx, stack_val);
+    const char* first = message ? message : "[exception]";
 
-    if(JS_IsError(exception_val))
-    {
-        stack_val = JS_GetPropertyStr(ctx, exception_val, "stack");
-        if(!JS_IsUndefined(stack_val))
-            stack = JS_ToCString(ctx, stack_val);
-    }
+    size_t size = strlen(first) + (stack ? strlen(stack) : 0) + sizeof "\n";
+    char* text = malloc(size);
 
-    if(message)
-    {
-        char* text = NULL;
-
-        if(stack)
-        {
-            size_t size = strlen(message) + strlen(stack) + sizeof "\n";
-            text = malloc(size);
-
-            if(text)
-                snprintf(text, size, "%s\n%s", message, stack);
-        }
-
-        core->data->error(core->data->data, text ? text : message);
-        free(text);
-    }
-    else
-        core->data->error(core->data->data, "[exception]\n");
+    if(text && stack)
+        snprintf(text, size, "%s\n%s", first, stack);
+    else if(text)
+        snprintf(text, size, "%s", first);
 
     JS_FreeCString(ctx, stack);
     JS_FreeCString(ctx, message);
     JS_FreeValue(ctx, stack_val);
+
+    return text;
+}
+
+static void js_report_error(JSContext* ctx, JSValueConst exception_val)
+{
+    tic_core* core = getCore(ctx);
+    char* text = js_error_text(ctx, exception_val);
+
+    core->data->error(core->data->data, text ? text : "[exception]\n");
+    free(text);
 }
 
 static void js_std_dump_error(JSContext* ctx)
@@ -1492,6 +1487,254 @@ static JSValue js_ffts(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
     return JS_NewFloat64(ctx, core->api.ffts(tic, start_freq, end_freq));
 }
 
+// The bridge to the cart's files in other languages (core/vms.c): numbers,
+// booleans and strings cross it, anything else arrives as undefined.
+
+static JSValue fromValue(JSContext* ctx, const tic_value* value)
+{
+    switch(value->type)
+    {
+        case tic_value_bool: return JS_NewBool(ctx, value->number != 0);
+        case tic_value_number: return JS_NewFloat64(ctx, value->number);
+        case tic_value_string: return JS_NewString(ctx, value->string);
+        default: return JS_UNDEFINED;
+    }
+}
+
+// A string's text is the caller's to give back with JS_FreeCString.
+static tic_value toValue(JSContext* ctx, JSValueConst value)
+{
+    if(JS_IsBool(value))
+        return (tic_value){.type = tic_value_bool, .number = JS_ToBool(ctx, value)};
+
+    if(JS_IsNumber(value))
+    {
+        double number = 0;
+        JS_ToFloat64(ctx, &number, value);
+        return (tic_value){.type = tic_value_number, .number = number};
+    }
+
+    if(JS_IsString(value))
+        return (tic_value){.type = tic_value_string, .string = JS_ToCString(ctx, value)};
+
+    return (tic_value){.type = tic_value_nil};
+}
+
+static void freeValue(JSContext* ctx, const tic_value* value)
+{
+    if(value->type == tic_value_string)
+        JS_FreeCString(ctx, value->string);
+}
+
+static bool callJavascript(tic_mem* tic, const char* name, const tic_value* args, s32 argc, tic_value* ret)
+{
+    tic_core* core = (tic_core*)tic;
+    JSContext* ctx = core->currentVM;
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue func = JS_GetPropertyStr(ctx, global, name);
+    bool done = false;
+
+    if(JS_IsFunction(ctx, func))
+    {
+        JSValue argv[TIC_CALL_ARGS];
+
+        for(s32 i = 0; i < argc; i++)
+            argv[i] = fromValue(ctx, &args[i]);
+
+        JSValue value = JS_Call(ctx, func, global, argc, (JSValueConst*)argv);
+
+        for(s32 i = 0; i < argc; i++)
+            JS_FreeValue(ctx, argv[i]);
+
+        done = !JS_IsException(value);
+
+        if(done)
+        {
+            tic_value result = toValue(ctx, value);
+            *ret = result;
+
+            if(result.type == tic_value_string)
+                ret->string = core->files.keep(tic, result.string);
+
+            freeValue(ctx, &result);
+        }
+        else
+        {
+            // the error text goes back for the caller to raise
+            JSValue exception = JS_GetException(ctx);
+            char* text = js_error_text(ctx, exception);
+
+            *ret = (tic_value){.type = tic_value_string, .string = core->files.keep(tic, text)};
+
+            free(text);
+            JS_FreeValue(ctx, exception);
+        }
+
+        JS_FreeValue(ctx, value);
+    }
+
+    JS_FreeValue(ctx, func);
+    JS_FreeValue(ctx, global);
+
+    return done;
+}
+
+// A function of a file in another language: data holds the file's name, the
+// call (name, ...args).
+static JSValue js_foreign_call(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv, s32 magic, JSValueConst* data)
+{
+    (void)this_val;
+    (void)magic;
+
+    tic_core* core = getCore(ctx);
+    const char* name = JS_ToCString(ctx, data[0]);
+    const char* func = argc ? JS_ToCString(ctx, argv[0]) : NULL;
+    const tic_cart_file* file = name ? core->files.find((tic_mem*)core, name) : NULL;
+    JSValue result = JS_UNDEFINED;
+
+    if(!file || !func)
+        result = JS_ThrowInternalError(ctx, "no such file in the cart");
+    else if(argc - 1 > TIC_CALL_ARGS)
+        result = JS_ThrowRangeError(ctx, "%s.%s takes %d arguments at most", name, func, TIC_CALL_ARGS);
+    else
+    {
+        tic_value args[TIC_CALL_ARGS], ret;
+
+        for(s32 i = 1; i < argc; i++)
+            args[i - 1] = toValue(ctx, argv[i]);
+
+        const bool done = core->files.call((tic_mem*)core, file, func, args, argc - 1, &ret);
+
+        for(s32 i = 1; i < argc; i++)
+            freeValue(ctx, &args[i - 1]);
+
+        if(done)
+            result = fromValue(ctx, &ret);
+        else if(ret.type == tic_value_string && ret.string)
+            result = JS_ThrowInternalError(ctx, "%s", ret.string);
+        else
+            result = JS_ThrowReferenceError(ctx, "'%s' has no function '%s'", name, func);
+    }
+
+    JS_FreeCString(ctx, func);
+    JS_FreeCString(ctx, name);
+
+    return result;
+}
+
+// Builds the proxy of a file in another language from its call function.
+static const char ProxyMaker[] =
+    "(call) => new Proxy({}, {get: (cache, key) => typeof key !== 'string' ? undefined :"
+    " key in cache ? cache[key] : (cache[key] = (...args) => call(key, ...args))})";
+
+// require(name): a file of the cart in this language is a module of this
+// context, run once with module, exports and require; a file in another
+// language answers through a proxy, whose functions call into its own VM.
+// data holds the proxy maker and the cache of what require gave.
+static JSValue js_require(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv, s32 magic, JSValueConst* data)
+{
+    (void)this_val;
+    (void)magic;
+
+    tic_core* core = getCore(ctx);
+    const char* name = argc ? JS_ToCString(ctx, argv[0]) : NULL;
+
+    if(!name)
+        return JS_ThrowTypeError(ctx, "require takes the name of a file");
+
+    JSValue result = JS_GetPropertyStr(ctx, data[1], name);
+    const tic_cart_file* file = JS_IsUndefined(result) ? core->files.find((tic_mem*)core, name) : NULL;
+
+    if(!JS_IsUndefined(result))
+        ; // given before
+    else if(!file)
+        result = JS_ThrowReferenceError(ctx, "the cart has no file '%s'", name);
+    else if(file->script == core->currentScript)
+    {
+        // the wrapper sits on the file's first line, which is a blank one
+        // kept for the line count, so the lines stay the cart's
+        static const char Head[] = "(function(module, exports, require) {";
+        static const char Tail[] = "\n})";
+
+        const size_t size = sizeof Head - 1 + strlen(file->code) + sizeof Tail - 1;
+        char* source = malloc(size + 1);
+
+        if(!source)
+            result = JS_ThrowOutOfMemory(ctx);
+        else
+        {
+            snprintf(source, size + 1, "%s%s%s", Head, file->code, Tail);
+
+            JSValue func = JS_Eval(ctx, source, size, "index.js", JS_EVAL_TYPE_GLOBAL);
+            free(source);
+
+            if(JS_IsException(func))
+                result = func;
+            else
+            {
+                JSValue module = JS_NewObject(ctx);
+                JS_SetPropertyStr(ctx, module, "exports", JS_NewObject(ctx));
+
+                // cached before it runs: two files can require each other
+                JS_SetPropertyStr(ctx, data[1], name, JS_DupValue(ctx, module));
+
+                JSValue global = JS_GetGlobalObject(ctx);
+                JSValue args[] = {module, JS_GetPropertyStr(ctx, module, "exports"), JS_GetPropertyStr(ctx, global, "require")};
+                JS_FreeValue(ctx, global);
+
+                JSValue value = JS_Call(ctx, func, JS_UNDEFINED, COUNT_OF(args), args);
+
+                if(JS_IsException(value))
+                    result = value;
+                else
+                {
+                    JS_FreeValue(ctx, value);
+                    result = JS_GetPropertyStr(ctx, module, "exports");
+                    JS_SetPropertyStr(ctx, data[1], name, JS_DupValue(ctx, result));
+                }
+
+                for(s32 i = 0; i < COUNT_OF(args); i++)
+                    JS_FreeValue(ctx, args[i]);
+
+                JS_FreeValue(ctx, func);
+            }
+        }
+    }
+    else if(!file->script->call)
+        result = JS_ThrowTypeError(ctx, "'%s' is %s, which can't be called from another language", name, file->script->name);
+    else if(!core->files.require((tic_mem*)core, name))
+        result = JS_ThrowInternalError(ctx, "can't start '%s'", name);
+    else
+    {
+        JSValue fileName = JS_NewString(ctx, name);
+        JSValue call = JS_NewCFunctionData(ctx, js_foreign_call, 1, 0, 1, &fileName);
+
+        result = JS_Call(ctx, data[0], JS_UNDEFINED, 1, &call);
+
+        if(!JS_IsException(result))
+            JS_SetPropertyStr(ctx, data[1], name, JS_DupValue(ctx, result));
+
+        JS_FreeValue(ctx, call);
+        JS_FreeValue(ctx, fileName);
+    }
+
+    JS_FreeCString(ctx, name);
+    return result;
+}
+
+static void initRequire(JSContext* ctx, JSValueConst global)
+{
+    JSValue data[] = {
+        JS_Eval(ctx, ProxyMaker, sizeof ProxyMaker - 1, "<require>", JS_EVAL_TYPE_GLOBAL),
+        JS_NewObject(ctx),
+    };
+
+    JS_SetPropertyStr(ctx, global, "require", JS_NewCFunctionData(ctx, js_require, 1, 0, COUNT_OF(data), data));
+
+    for(s32 i = 0; i < COUNT_OF(data); i++)
+        JS_FreeValue(ctx, data[i]);
+}
+
 static bool initJavascript(tic_mem* tic, const char* code)
 {
     closeJavascript(tic);
@@ -1519,6 +1762,8 @@ static bool initJavascript(tic_mem* tic, const char* code)
 #endif
 
 #undef API_FUNC_DEF
+
+        initRequire(ctx, global);
 
         JS_FreeValue(ctx, global);
     }
@@ -1825,6 +2070,7 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
                 },
         },
 
+        .call = callJavascript,
         .getOutline = getJsOutline,
         .eval = evalJs,
         .errorLine = jsErrorLine,

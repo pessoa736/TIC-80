@@ -414,13 +414,9 @@ static void cart2ram(tic_mem* memory)
 
 static void tic_close_current_vm(tic_core* core)
 {
-    // close previous VM if any
-    if(core->currentVM)
-    {
-        // printf("Closing VM of %s, %d\n", core->currentScript->name, core->currentVM);
-        core->currentScript->close((tic_mem*)core);
-        core->currentVM = NULL;
-    }
+    // close the VMs of the previous cart, if any
+    tic_core_vms_close(core);
+
     if(core->memory.ram == NULL)
     {
         core->memory.ram = core->memory.base_ram;
@@ -430,10 +426,9 @@ static void tic_close_current_vm(tic_core* core)
 static bool tic_init_vm(tic_core* core, const char* code, const tic_script* config)
 {
     tic_close_current_vm(core);
-    // set current script config and init
-    core->currentScript = config;
 
-    bool done = config->init((tic_mem*)core, code);
+    // the main file starts here; the others start when it requires them
+    bool done = tic_core_vms_init(core, code, config);
     if(!done)
     {
         // if it couldn't init, make sure the VM is not left dirty by the implementation
@@ -518,9 +513,7 @@ void tic_core_tick(tic_mem* tic, tic_tick_data* data)
 
             data->start = data->counter(core->data->data);
 
-            if(config->useBinarySection)
-                code = tic->cart.binary.data;
-
+            // vms.c hands a binary language its binary section
             done = tic_init_vm(core, code, config);
         }
         else
@@ -1173,6 +1166,12 @@ tic_mem* tic_core_create(s32 samplerate, tic80_pixel_color_format format)
         tic_core_draw_cache_hook_api(core);
 #endif
     }
+
+    core->files.find = tic_core_find_file;
+    core->files.require = tic_core_require;
+    core->files.call = tic_core_call;
+    core->files.keep = tic_core_keep_string;
+    core->files.library = tic_core_starting_library;
 
     tic_api_reset(&core->memory);
 

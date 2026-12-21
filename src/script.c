@@ -303,17 +303,85 @@ struct LangRuntimeVersion* tic_runtime_versions()
 // A cart can ask for another version of its language with a header line named
 // after it, like "-- lua: 5.5": the script named "lua55" runs it when the build
 // has one. The value has to read as a version, digits and dots.
-static const tic_script* versioned(const tic_script* script, const char* code)
+const char* tic_script_file_line(const char* line, s32* size)
 {
+    static const char Tag[] = "@@@";
+    static const char Key[] = "file:";
+
+    while(*line == ' ' || *line == '\t')
+        line++;
+
+    // the comment mark: anything but letters, digits, blanks and the tag
+    const char* mark = line;
+    while(*line && *line != '@' && !isspace((u8)*line) && !isalnum((u8)*line))
+        line++;
+
+    if(line == mark)
+        return NULL;
+
+    while(*line == ' ' || *line == '\t')
+        line++;
+
+    if(strncmp(line, Tag, sizeof Tag - 1) != 0)
+        return NULL;
+
+    line += sizeof Tag - 1;
+
+    while(*line == ' ' || *line == '\t')
+        line++;
+
+    if(strncmp(line, Key, sizeof Key - 1) != 0)
+        return NULL;
+
+    line += sizeof Key - 1;
+
+    while(*line == ' ' || *line == '\t')
+        line++;
+
+    const char* end = line;
+    while(*end && !isspace((u8)*end))
+        end++;
+
+    *size = (s32)(end - line);
+    return *size ? line : NULL;
+}
+
+// The start of the first file after the main one, or the end of the code: a
+// header line of another file says nothing about the main one.
+static const char* mainEnd(const char* code)
+{
+    for(const char* line = code; *line;)
+    {
+        s32 size = 0;
+
+        if(tic_script_file_line(line, &size))
+            return line;
+
+        const char* end = strchr(line, '\n');
+
+        if(!end)
+            break;
+
+        line = end + 1;
+    }
+
+    return code + strlen(code);
+}
+
+static const tic_script* versionedTag(const tic_script* script, const char* code, bool* tagged)
+{
+    *tagged = false;
+
     char tag[64];
     snprintf(tag, sizeof tag, "%s %s:", script->singleComment ? script->singleComment : "", script->name);
 
+    const char* limit = mainEnd(code);
     const char* start = strstr(code, tag);
 
     while(start && start != code && start[-1] != '\n')
         start = strstr(start + 1, tag);
 
-    if(!start)
+    if(!start || start >= limit)
         return script;
 
     start += strlen(tag);
@@ -343,11 +411,19 @@ static const tic_script* versioned(const tic_script* script, const char* code)
     if(digits == 0 || (*start && *start != '\n'))
         return script;
 
+    *tagged = true;
+
     FOREACH_LANG(it)
     if(strcmp(it->name, name) == 0)
         return it;
 
     return script;
+}
+
+static const tic_script* versioned(const tic_script* script, const char* code)
+{
+    bool tagged = false;
+    return versionedTag(script, code, &tagged);
 }
 
 const tic_script* tic_get_script(tic_mem* memory)
@@ -370,4 +446,39 @@ const tic_script* tic_get_script(tic_mem* memory)
         fallback = script;
 
     return fallback ? versioned(fallback, code) : &empty;
+}
+
+const tic_script* tic_script_for_file(const char* name, s32 size, const tic_script* main, const char* code)
+{
+    s32 dot = size;
+
+    while(dot > 0 && name[dot - 1] != '.')
+        dot--;
+
+    const tic_script* script = main;
+
+    if(dot > 1)
+    {
+        char ext[16] = {0};
+        memcpy(ext, name + dot - 1, MIN(size - dot + 1, (s32)sizeof ext - 1));
+
+        // the lowest id of the languages that claim it: "lua" before "lua55"
+        const tic_script* found = NULL;
+
+        FOREACH_LANG(it)
+        if(it->fileExtension && strcmp(it->fileExtension, ext) == 0 && (!found || it->id < found->id))
+            found = it;
+
+        if(found)
+        {
+            bool tagged = false;
+            const tic_script* version = versionedTag(found, code, &tagged);
+
+            // without a version line of its own, a file in the main file's
+            // language runs on the main file's version
+            return !tagged && main->fileExtension && strcmp(main->fileExtension, ext) == 0 ? main : version;
+        }
+    }
+
+    return script;
 }

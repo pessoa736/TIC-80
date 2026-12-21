@@ -1,0 +1,327 @@
+/* Several files in one cart (core/vms.c): a "@@@ file: name.ext" comment line
+ * starts each one. require gives a file in the caller's language as a module of
+ * its VM, and one in another language through the bridge, in a VM of its own.
+ * Configure with -DBUILD_WITH_LUA=ON -DBUILD_WITH_LUA55=ON -DBUILD_WITH_JS=ON
+ * -DBUILD_TESTS=ON; ctest -R multi-test runs it.
+ */
+#include "core/core.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#if defined(_WIN32) && !defined(TIC_RUNTIME_STATIC)
+__declspec(dllimport)
+#endif
+extern const tic_script EXPORT_SCRIPT(Lua);
+
+#if defined(_WIN32) && !defined(TIC_RUNTIME_STATIC)
+__declspec(dllimport)
+#endif
+extern const tic_script EXPORT_SCRIPT(Lua55);
+
+#if defined(_WIN32) && !defined(TIC_RUNTIME_STATIC)
+__declspec(dllimport)
+#endif
+extern const tic_script EXPORT_SCRIPT(Js);
+
+static const tic_script* Lua53 = &EXPORT_SCRIPT(Lua);
+static const tic_script* Lua55 = &EXPORT_SCRIPT(Lua55);
+static const tic_script* Js = &EXPORT_SCRIPT(Js);
+
+static char Trace[1024];
+static char Error[1024];
+
+static void onTrace(void* data, const char* text, u8 color)
+{
+    (void)data;
+    (void)color;
+    strncat(Trace, text, sizeof Trace - strlen(Trace) - 2);
+    strcat(Trace, "\n");
+}
+
+static void onError(void* data, const char* message)
+{
+    (void)data;
+
+    // the first error is the one that stopped the cart
+    if(!*Error)
+        snprintf(Error, sizeof Error, "%s", message);
+}
+
+static u64 onCounter(void* data)
+{
+    (void)data;
+    return 0;
+}
+
+static u64 onFreq(void* data)
+{
+    (void)data;
+    return 1;
+}
+
+// Two frames of a cart: BOOT and the main file's code, then TIC.
+static void run(tic_mem* tic, const char* code)
+{
+    static tic_tick_data data = {
+        .error = onError,
+        .trace = onTrace,
+        .counter = onCounter,
+        .freq = onFreq,
+    };
+
+    Trace[0] = Error[0] = '\0';
+
+    tic_api_reset(tic);
+    snprintf(tic->cart.code.data, sizeof tic->cart.code.data, "%s", code);
+    tic->cart.lang = 0;
+
+    for(s32 i = 0; i < 2 && !*Error; i++)
+        tic_core_tick(tic, &data);
+}
+
+static void expect(const char* trace)
+{
+    if(*Error || strcmp(Trace, trace) != 0)
+    {
+        fprintf(stderr, "error: %s\ntrace:\n%s\nexpected:\n%s\n", Error, Trace, trace);
+        assert(false);
+    }
+}
+
+static void testFileLine(void)
+{
+    s32 size = 0;
+
+    assert(tic_script_file_line("-- @@@ file: util.lua", &size) && size == 8);
+    assert(tic_script_file_line("// @@@ file: lib.js\n", &size) && size == 6);
+    assert(tic_script_file_line("--@@@file:a.lua", &size) && size == 5);
+    assert(tic_script_file_line("  # @@@ file: x.py", &size) && size == 4);
+
+    // a bookmark is not a file, and the line has to be a comment
+    assert(!tic_script_file_line("-- @@@ bookmark", &size));
+    assert(!tic_script_file_line("@@@ file: a.lua", &size));
+    assert(!tic_script_file_line("x = 1 -- @@@ file: a.lua", &size));
+    assert(!tic_script_file_line("-- @@@ file:", &size));
+
+    puts("file line ok");
+}
+
+// A version line names the version of its own file: one in another file does
+// not move the main one, and a file without one follows the main file.
+static void testPick(tic_mem* tic)
+{
+    snprintf(tic->cart.code.data, sizeof tic->cart.code.data, "%s",
+             "-- script: lua\n"
+             "-- @@@ file: new.lua\n"
+             "-- lua: 5.5\n");
+    tic->cart.lang = 0;
+    assert(tic_get_script(tic) == Lua53);
+
+    assert(tic_script_for_file("a.lua", 5, Lua53, "\n") == Lua53);
+    assert(tic_script_for_file("a.lua", 5, Lua55, "\n") == Lua55);
+    assert(tic_script_for_file("a.lua", 5, Js, "\n") == Lua53);
+    assert(tic_script_for_file("a.lua", 5, Js, "\n-- lua: 5.5\n") == Lua55);
+    assert(tic_script_for_file("a.lua", 5, Lua55, "\n-- lua: 5.3\n") == Lua53);
+    assert(tic_script_for_file("a.js", 4, Lua53, "\n") == Js);
+    assert(tic_script_for_file("a", 1, Lua53, "\n") == Lua53);
+    assert(tic_script_for_file("a.nope", 6, Lua53, "\n") == Lua53);
+
+    puts("multi pick ok");
+}
+
+static void testModules(tic_mem* tic)
+{
+    run(tic,
+        "-- script: lua\n"
+        "local m = require 'util'\n"
+        "trace(m.double(21))\n"
+        "trace(require('util') == m)\n"
+        "function TIC() end\n"
+        "-- @@@ file: util.lua\n"
+        "local M = {}\n"
+        "function M.double(x) return x * 2 end\n"
+        "return M\n");
+    expect("42\ntrue\n");
+
+    puts("lua modules ok");
+}
+
+static void testLuaToJs(tic_mem* tic)
+{
+    run(tic,
+        "-- script: lua\n"
+        "local js = require 'lib'\n"
+        "trace(js.add(2, 3))\n"
+        "trace(js.add(0.5, 1))\n"
+        "trace(js.greet('tic'))\n"
+        "trace(js.isBig(10))\n"
+        "trace(js.nothing())\n"
+        "trace(require('lib') == js)\n"
+        "function TIC() end\n"
+        "// @@@ file: lib.js\n"
+        "const fmt = require('fmt')\n"
+        "function add(a, b) { return a + b }\n"
+        "function greet(name) { return fmt.hello(name) }\n"
+        "function isBig(n) { return n > 5 }\n"
+        "function nothing() {}\n"
+        "// @@@ file: fmt.js\n"
+        "module.exports.hello = (n) => 'hello ' + n\n");
+    expect("5\n1.5\nhello tic\ntrue\nnil\ntrue\n");
+
+    puts("lua to js ok");
+}
+
+static void testJsToLua(tic_mem* tic)
+{
+    run(tic,
+        "// script: js\n"
+        "const lua = require('mathlib')\n"
+        "const fmt = require('fmt')\n"
+        "trace(lua.square(7))\n"
+        "trace(lua.name())\n"
+        "trace(fmt.hello('js'))\n"
+        "function TIC() {}\n"
+        "// @@@ file: mathlib.lua\n"
+        "function square(x) return x * x end\n"
+        "function name() return _VERSION end\n"
+        "// @@@ file: fmt.js\n"
+        "exports.hello = (n) => 'hi ' + n\n");
+    expect("49\nLua 5.3\nhi js\n");
+
+    puts("js to lua ok");
+}
+
+// Lua 5.3 and 5.5 in one cart, each in its own VM.
+static void testTwoLuas(tic_mem* tic)
+{
+    run(tic,
+        "-- script: lua\n"
+        "local new = require 'new'\n"
+        "trace(_VERSION)\n"
+        "trace(new.version())\n"
+        "trace(new.helper())\n"
+        "function TIC() end\n"
+        "-- @@@ file: new.lua\n"
+        "-- lua: 5.5\n"
+        "local h = require 'helper'\n"
+        "function version() return _VERSION end\n"
+        "function helper() return h.v() end\n"
+        "-- @@@ file: helper.lua\n"
+        "-- lua: 5.5\n"
+        "return {v = function() return 'from ' .. _VERSION end}\n");
+    expect("Lua 5.3\nLua 5.5\nfrom Lua 5.5\n");
+
+    puts("two luas ok");
+}
+
+// An error names the cart's line, whatever file it is in.
+static void testErrorLines(tic_mem* tic)
+{
+    run(tic,
+        "-- script: lua\n"
+        "local m = require 'bad'\n"
+        "function TIC() m.boom() end\n"
+        "-- @@@ file: bad.lua\n"
+        "local M = {}\n"
+        "function M.boom()\n"
+        "  error('boom')\n"
+        "end\n"
+        "return M\n");
+    assert(strstr(Error, "boom"));
+    assert(Lua53->errorLine(tic, Error) == 7);
+
+    run(tic,
+        "-- script: lua\n"
+        "local new = require 'new'\n"
+        "function TIC() new.fail() end\n"
+        "-- @@@ file: new.lua\n"
+        "-- lua: 5.5\n"
+        "function fail()\n"
+        "  error('deep')\n"
+        "end\n");
+    assert(strstr(Error, "deep"));
+    assert(Lua53->errorLine(tic, Error) == 7);
+
+    run(tic,
+        "// script: js\n"
+        "const m = require('bad')\n"
+        "function TIC() { m.boom() }\n"
+        "// @@@ file: bad.js\n"
+        "exports.boom = function() {\n"
+        "  throw new Error('js boom')\n"
+        "}\n");
+    assert(strstr(Error, "js boom"));
+    assert(Js->errorLine(tic, Error) == 6);
+
+    puts("error lines ok");
+}
+
+static void testBridgeErrors(tic_mem* tic)
+{
+    run(tic,
+        "-- script: lua\n"
+        "local js = require 'lib'\n"
+        "function TIC() js.bad() end\n"
+        "// @@@ file: lib.js\n"
+        "function bad() { throw new Error('js broke') }\n");
+    assert(strstr(Error, "js broke"));
+
+    run(tic,
+        "-- script: lua\n"
+        "local js = require 'lib'\n"
+        "function TIC() js.missing() end\n"
+        "// @@@ file: lib.js\n"
+        "function here() {}\n");
+    assert(strstr(Error, "has no function 'missing'"));
+
+    run(tic,
+        "// script: js\n"
+        "const lua = require('lib')\n"
+        "function TIC() { lua.fail() }\n"
+        "-- @@@ file: lib.lua\n"
+        "function fail() error('lua broke') end\n");
+    assert(strstr(Error, "lua broke"));
+
+    run(tic,
+        "-- script: lua\n"
+        "require 'nothere'\n"
+        "function TIC() end\n");
+    assert(strstr(Error, "nothere"));
+
+    puts("bridge errors ok");
+}
+
+// A cart of one file runs as it always did, after one of several.
+static void testSingleAfterMulti(tic_mem* tic)
+{
+    testLuaToJs(tic);
+
+    run(tic,
+        "-- script: lua\n"
+        "trace(type(require))\n"
+        "function TIC() end\n");
+    expect("function\n");
+
+    puts("single after multi ok");
+}
+
+int main(void)
+{
+    tic_mem* tic = tic_core_create(44100, TIC80_PIXEL_COLOR_RGBA8888);
+
+    testFileLine();
+    testPick(tic);
+    testModules(tic);
+    testLuaToJs(tic);
+    testJsToLua(tic);
+    testTwoLuas(tic);
+    testErrorLines(tic);
+    testBridgeErrors(tic);
+    testSingleAfterMulti(tic);
+
+    tic_core_close(tic);
+
+    puts("multi tests passed");
+    return 0;
+}

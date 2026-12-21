@@ -2192,3 +2192,193 @@ void luaapi_boot(tic_mem* tic)
 #endif
     }
 }
+
+// The bridge to the cart's files in other languages (core/vms.c): numbers,
+// booleans and strings cross it, anything else arrives as nil.
+
+static void pushValue(lua_State* lua, const tic_value* value)
+{
+    switch(value->type)
+    {
+        case tic_value_bool: lua_pushboolean(lua, value->number != 0); break;
+        case tic_value_string: lua_pushstring(lua, value->string); break;
+        case tic_value_number:
+        {
+            lua_Integer integer = 0;
+
+            // a whole number stays an integer, so it prints as one
+            if(lua_numbertointeger(value->number, &integer) && (double)integer == value->number)
+                lua_pushinteger(lua, integer);
+            else
+                lua_pushnumber(lua, value->number);
+        }
+        break;
+        default: lua_pushnil(lua);
+    }
+}
+
+static tic_value toValue(lua_State* lua, s32 index)
+{
+    switch(lua_type(lua, index))
+    {
+        case LUA_TBOOLEAN: return (tic_value){.type = tic_value_bool, .number = lua_toboolean(lua, index)};
+        case LUA_TNUMBER: return (tic_value){.type = tic_value_number, .number = lua_tonumber(lua, index)};
+        case LUA_TSTRING: return (tic_value){.type = tic_value_string, .string = lua_tostring(lua, index)};
+        default: return (tic_value){.type = tic_value_nil};
+    }
+}
+
+bool luaapi_call(tic_mem* tic, const char* func, const tic_value* args, s32 argc, tic_value* ret)
+{
+    tic_core* core = (tic_core*)tic;
+    lua_State* lua = core->currentVM;
+    const s32 top = lua_gettop(lua);
+
+    lua_getglobal(lua, func);
+
+    if(!lua_isfunction(lua, -1))
+    {
+        lua_settop(lua, top);
+        return false;
+    }
+
+    for(s32 i = 0; i < argc; i++)
+        pushValue(lua, &args[i]);
+
+    const bool done = lua_pcall(lua, argc, 1, 0) == LUA_OK;
+
+    // on failure, the error text goes back for the caller to raise
+    *ret = done ? toValue(lua, -1) : (tic_value){.type = tic_value_string, .string = lua_tostring(lua, -1)};
+
+    if(ret->type == tic_value_string)
+        ret->string = core->files.keep(tic, ret->string);
+
+    lua_settop(lua, top);
+    return done;
+}
+
+// A function of a file in another language: upvalues core, file and name.
+static s32 lua_foreign_call(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    const tic_cart_file* file = lua_touserdata(lua, lua_upvalueindex(2));
+    const char* func = lua_tostring(lua, lua_upvalueindex(3));
+    const s32 argc = lua_gettop(lua);
+
+    if(argc > TIC_CALL_ARGS)
+        return luaL_error(lua, "%s.%s takes %d arguments at most", file->name, func, TIC_CALL_ARGS);
+
+    tic_value args[TIC_CALL_ARGS], ret;
+
+    for(s32 i = 0; i < argc; i++)
+        args[i] = toValue(lua, i + 1);
+
+    if(!core->files.call((tic_mem*)core, file, func, args, argc, &ret))
+    {
+        // raised as it came: the position in it is the callee's, the line
+        // the error is on
+        if(ret.type == tic_value_string && ret.string)
+        {
+            lua_pushstring(lua, ret.string);
+            return lua_error(lua);
+        }
+
+        return luaL_error(lua, "'%s' has no function '%s'", file->name, func);
+    }
+
+    pushValue(lua, &ret);
+    return 1;
+}
+
+static s32 lua_foreign_index(lua_State* lua)
+{
+    if(lua_type(lua, 2) != LUA_TSTRING)
+        return 0;
+
+    lua_pushvalue(lua, lua_upvalueindex(1));
+    lua_pushvalue(lua, lua_upvalueindex(2));
+    lua_pushvalue(lua, 2);
+    lua_pushcclosure(lua, lua_foreign_call, 3);
+
+    // kept in the proxy: the next access finds it without a call here
+    lua_pushvalue(lua, 2);
+    lua_pushvalue(lua, -2);
+    lua_rawset(lua, 1);
+
+    return 1;
+}
+
+// require looks at the cart's files first, then does what it always did. A
+// file in this VM's language is a module of this VM; any other one answers
+// through a proxy, whose functions call into its own VM.
+static s32 lua_require_file(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    const char* name = luaL_checkstring(lua, 1);
+    const tic_cart_file* file = core->files.find((tic_mem*)core, name);
+
+    if(!file)
+    {
+        lua_pushvalue(lua, lua_upvalueindex(2));
+        lua_pushvalue(lua, 1);
+        lua_call(lua, 1, 1);
+        return 1;
+    }
+
+    luaL_getsubtable(lua, LUA_REGISTRYINDEX, "_LOADED");
+    lua_getfield(lua, -1, name);
+
+    if(!lua_isnil(lua, -1))
+        return 1;
+
+    lua_pop(lua, 1);
+
+    if(file->script == core->currentScript)
+    {
+        // named after the cart, like the main file, so an error in it points
+        // at the cart's line
+        const char* chunk = *core->memory.cart.code.data ? core->memory.cart.code.data : file->code;
+
+        if(luaL_loadbuffer(lua, file->code, strlen(file->code), chunk) != LUA_OK)
+            return lua_error(lua);
+
+        lua_pushvalue(lua, 1);
+        lua_call(lua, 1, 1);
+
+        if(lua_isnil(lua, -1))
+        {
+            lua_pop(lua, 1);
+            lua_pushboolean(lua, true);
+        }
+    }
+    else
+    {
+        if(!file->script->call)
+            return luaL_error(lua, "'%s' is %s, which can't be called from another language", name, file->script->name);
+
+        if(!core->files.require((tic_mem*)core, name))
+            return luaL_error(lua, "can't start '%s'", name);
+
+        lua_newtable(lua);
+        lua_newtable(lua);
+        lua_pushlightuserdata(lua, core);
+        lua_pushlightuserdata(lua, (void*)file);
+        lua_pushcclosure(lua, lua_foreign_index, 2);
+        lua_setfield(lua, -2, "__index");
+        lua_setmetatable(lua, -2);
+    }
+
+    lua_pushvalue(lua, -1);
+    lua_setfield(lua, -3, name);
+    return 1;
+}
+
+void luaapi_files(tic_core* core)
+{
+    lua_State* lua = core->currentVM;
+
+    lua_pushlightuserdata(lua, core);
+    lua_getglobal(lua, "require");
+    lua_pushcclosure(lua, lua_require_file, 2);
+    lua_setglobal(lua, "require");
+}

@@ -26,6 +26,22 @@
 
 #define MAX_SUPPORTED_LANGS 32
 
+// What crosses from a file in one language to a file in another, in a cart
+// with several files. A string is borrowed: it lives until the call returns.
+typedef struct tic_value
+{
+    enum
+    {
+        tic_value_nil,
+        tic_value_bool,
+        tic_value_number,
+        tic_value_string,
+    } type;
+
+    double number;
+    const char* string;
+} tic_value;
+
 struct tic_script
 {
     u8 id;
@@ -75,6 +91,12 @@ struct tic_script
     // The 1-based line in the cart's code an error text points at, or 0 when
     // the binding cannot place it. NULL when the language cannot.
     s32 (*errorLine)(tic_mem* memory, const char* text);
+
+    // Calls a global function of this language's running VM for a file in
+    // another language (core/vms.c); NULL when the binding has no bridge. On
+    // failure, a string in ret is the error text. Last in the struct: some
+    // bindings fill it by position.
+    bool (*call)(tic_mem* memory, const char* func, const tic_value* args, s32 argc, tic_value* ret);
 };
 
 struct LangRuntimeVersion
@@ -86,6 +108,15 @@ struct LangRuntimeVersion
 typedef struct tic_script tic_script;
 
 const tic_script* tic_get_script(tic_mem* memory);
+
+// A cart's code can hold several files: each one starts at a comment line
+// "<comment> @@@ file: name.ext", whatever the comment mark. The name of such a
+// line, or NULL when the line is not one.
+const char* tic_script_file_line(const char* line, s32* size);
+
+// The language of a file named name.ext: the main file's when it has no
+// extension or one no language claims, then the version its own header asks.
+const tic_script* tic_script_for_file(const char* name, s32 size, const tic_script* main, const char* code);
 void tic_add_script(const tic_script* script);
 void tic_add_script_version(const tic_script* script, const char* version);
 const tic_script** tic_scripts();

@@ -188,6 +188,7 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Moon) =
                 },
         },
 
+        .call = luaapi_call,
         .getOutline = moon_outline,
         .eval = evalMoonscript,
 
