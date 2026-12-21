@@ -13,7 +13,7 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [3. Lua 5.5](#3-lua-55-fork) | Pronto no `fork` | Possível |
 | [4. TypeScript](#4-typescript-fork) | Pronto no `fork` | Possível, com issue antes |
 | [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | Pronto no `fork` | Não |
-| [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore pronto; falta a libgit2 | Não |
+| [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore e git sem tela prontos; falta login e tela | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
 | [8. vVPU](#8-vvpu-fork) | Protótipo rodou | Pouco provável |
 | [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | A começar | Não |
@@ -143,10 +143,12 @@ Os arquivos:
 
 O git:
 
-- [ ] [libgit2](https://github.com/libgit2/libgit2) em `vendor/`, compilada pelo CMake. A licença (GPLv2 com exceção de linkagem) permite linkar no TIC-80
-- [ ] HTTPS do sistema no Windows e no macOS; mbedTLS ou OpenSSL no Linux e no Android
-- [ ] Clone, pull, commit, push e merge, aceitando só endereço `https://`
-- [ ] Teste com um repo local, sem rede, com o cart só em memória e com a pasta
+- [x] [libgit2](https://github.com/libgit2/libgit2) 1.9.8 em `vendor/`, compilada pelo CMake (`BUILD_GIT`, ligado no PC e no Android). A licença (GPLv2 com exceção de linkagem) permite linkar no TIC-80
+- [x] HTTPS do sistema no Windows e no macOS; mbedTLS 3.6.8 em `vendor/` no Linux e no Android
+- [x] Clone, pull, commit, push e merge, aceitando só endereço `https://` (`src/studio/git.c`); o pull com conflito não mexe no cart e diz quais arquivos
+- [x] Teste com repos locais, sem rede, com o cart só em memória: clone, merge de dois tiles, fast-forward e conflito, nas quatro plataformas de PC
+- [ ] O mesmo teste com a pasta, quando ela existir
+- [x] Linhas da árvore: toda fileira de uma parte tem a sua linha, mesmo vazia (`NNN:`), senão dois aparelhos preenchendo fileiras vazias diferentes adicionam linhas no mesmo lugar e dá conflito. Feito; anotado aqui porque muda o formato da pasta também
 
 O login:
 
@@ -154,6 +156,7 @@ O login:
 - [ ] Login com código no GitHub e no GitLab (17.1 ou mais novo)
 - [ ] Token colado, para os outros servidores
 - [ ] Token guardado na pasta do app, como o login do tic80.com
+- [ ] Nome e e-mail do autor dos commits escritos à mão, perguntados no primeiro commit e guardados nas opções
 
 A tela:
 
@@ -164,7 +167,7 @@ A tela:
 - [ ] Atalhos no console: `git push`, `git pull` e `git clone`
 - [ ] Help: os comandos, a tecla da tela e a licença da libgit2
 
-Na web não há git: a libgit2 não tem versão para navegador.
+Na web, no 3DS, no Switch e no Raspberry Pi sem sistema não há git: a libgit2 não roda no navegador, e os outros não têm rede ou arquivos do jeito que ela precisa.
 
 **Pronto quando** um PC e um celular mudam partes diferentes do mesmo jogo e o PULL junta tudo.
 
