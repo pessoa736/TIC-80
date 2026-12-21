@@ -29,7 +29,7 @@ O GitHub aceita [um fork por conta](https://lists.boost.org/archives/list/boost@
 - [x] Copiar o `main` antigo para o branch `antigo/lua54`
 - [x] Trazer o `main` do fork para o commit atual do oficial
 - [x] Renomear o repositório para `TIC-80`
-- [ ] Portar do código antigo o que valer a pena: `os` e `io`
+- [ ] `io` e `os` só do fantasy computer (proposta)
 
 ## Branches
 
@@ -322,7 +322,7 @@ A tela e a libgit2 ainda não foram testadas, só o formato da pasta.
 ### Cuidados
 
 - **Arquivo em conflito não abre.** O TIC-80 atual abre um projeto com marcas de conflito sem avisar e perde os tiles dali para baixo: no teste, sobraram 7 de 181. O fork manda para a aba CONFLICTS.
-- **Projeto baixado não roda nada sozinho.** Um cart Rust clonado não compila, e `os` e `io` continuam desligados até você liberar no seu aparelho.
+- **Projeto baixado não roda nada sozinho.** Um cart Rust clonado não compila sem você pedir. Nenhum cart chega à máquina de verdade: não há `os` nem `io` do sistema, e o `require` não lê arquivos do disco.
 - **Sem login, o PUSH avisa e para.** Nada fica esperando senha.
 - **O token fica no aparelho**, na mesma pasta em que o TIC-80 guarda o login do tic80.com.
 - **Na web, não.** A libgit2 não tem versão para navegador, e o GitHub não libera o git para páginas da web: seria preciso um servidor no meio.
@@ -346,7 +346,7 @@ Os dois rodaram no mesmo binário e no mesmo cart, um chamando o outro. O truque
 - **Ganho:** cerca de 20% mais rápido desenhando a tela pixel a pixel (1,0 ms contra 1,3 ms por quadro).
 - **No seu fork:** cart novo já nasce com `-- lua: 5.5`. Seus carts do fork antigo, que eram 5.4, precisam ganhar essa linha.
 
-`os` e `io` liberados ficam só no seu `main`. O Forth saiu das builds oficiais porque [dava ao cart acesso à memória do computador](https://github.com/nesbox/TIC-80/pull/3133), então um PR que abre arquivos do sistema dificilmente passa.
+O `os` e o `io` do código antigo não voltam, porque davam acesso à máquina. A proposta é um `io` que só lê os arquivos do próprio cart e um `os` que só dá o relógio. O Forth saiu das builds oficiais porque [dava ao cart acesso à memória do computador](https://github.com/nesbox/TIC-80/pull/3133); pelo mesmo motivo, o `require` do fork não roda mais `.lua` do disco.
 
 ## Sugestões, tipos e checagem no editor
 
@@ -410,7 +410,7 @@ A ordem começa pelo que é pequeno e já está provado, e deixa o Rhai por últ
 8. **vVPU.** Primeiro o núcleo em C com a RAM própria, depois Lua, JS, TypeScript e Rust.
 9. **Clock.** O contador do Lua e a lentidão. Os contadores das outras linguagens entram no `fork` quando elas chegarem. Pronto quando um cart com `-- clock: 3.58` fica lento no mesmo ponto em Lua e em TypeScript.
 10. **Vários scripts, a interface.** Abas no editor.
-11. **`os` e `io`.** Portados do código antigo direto no seu `main`, desligados até você liberar o projeto no aparelho. O LuaRocks fica de fora.
+11. **`io` e `os` só do fantasy computer.** Ler os arquivos do próprio cart e o relógio, nada da máquina. Proposta, esperando seu ok.
 12. **Rhai.** Com o contador do clock.
 13. **Help.** Cada branch já atualiza o `help` da sua parte: `spec`, `ram`, `api`, `commands`, `keys` e `license`. No fim, uma revisão no `main` confere o `help` inteiro com tudo junto.
 

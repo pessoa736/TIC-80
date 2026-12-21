@@ -36,7 +36,7 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 
 Ficam só quatro:
 
-- **`fork`**: tudo o que este fork acrescenta, num branch só: Lua 5.5, TypeScript, vários scripts, git, Rust, vVPU, clock, Rhai, `os` e `io`.
+- **`fork`**: tudo o que este fork acrescenta, num branch só: Lua 5.5, TypeScript, vários scripts, git, Rust, vVPU, clock, Rhai e o `io` e `os` só do fantasy computer.
 - **`fix/...`**: uma correção para o oficial, saindo do `main` **do oficial** e levando só ela. Hoje há o `fix/lang-chunk`. Depois de aberto o PR, ele também entra no `fork` por merge.
 - **`main`**: igual ao oficial, para comparar e para começar um `fix/` novo. Não dá para apagar enquanto for o branch padrão.
 - **`doc`**: os documentos, que não trocam PR com ninguém (ver o [README](README.md)).
@@ -248,14 +248,18 @@ A checagem:
 
 **Pronto quando** um erro de tipo aparece na margem sem travar a digitação, e a caixa sugere uma função de outro arquivo.
 
-### 11. `os` e `io` (direto no `main`)
+### 11. `io` e `os` só do fantasy computer (`fork`) — proposta, esperando seu ok
 
-Vêm de `antigo/lua54` e ficam só aqui. O Forth saiu das builds oficiais porque [dava ao cart acesso à memória do computador](https://github.com/nesbox/TIC-80/pull/3133). O LuaRocks ficou de fora do plano.
+O `os` e o `io` do código antigo não voltam: davam ao cart acesso à máquina de verdade. Só voltam se servirem para algo dentro do TIC-80, sem sair dele. A proposta:
 
-- [ ] `os` e `io` desligados até o projeto ser liberado neste aparelho, com a liberação guardada fora da pasta do projeto
-- [ ] Help: como liberar
+- [ ] `io.open` e `io.lines` só para ler os arquivos do próprio cart: um `-- @@@ file: fases.txt` vira dados que o jogo lê (fases, diálogos, tabelas), sem virar código
+- [ ] `os.time`, `os.clock`, `os.date` e `os.difftime`, que só dão o relógio (o `tstamp()` já dá a hora de hoje)
+- [ ] Nada de `os.execute`, `os.remove`, `os.rename`, `os.getenv`, `os.tmpname`, nem `io.open` fora do cart
+- [ ] Help
 
-**Pronto quando** um projeto liberado lê um arquivo da própria pasta e um baixado não consegue.
+Já feito no `fork`, pelo mesmo princípio:
+
+- [x] `require` não procura mais `.lua` no disco: o Lua do TIC-80 oficial deixa um cart mudar `package.path` e rodar qualquer `.lua` da máquina com `require` (testado). No fork, ele só acha `package.preload` e os arquivos do cart; `package.loadlib` saiu. Vale um `fix/` para o oficial
 
 ### 12. Rhai (`fork`)
 
