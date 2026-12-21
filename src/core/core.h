@@ -177,19 +177,22 @@ typedef struct
 struct tic_draw_cache;
 #endif
 
-// A cart holds up to TIC_CART_FILES files (script.h, tic_script_file_line).
+// A cart holds up to TIC_CART_FILES files (script.h, tic_script_file_line),
+// as many as the cart screen makes (studio/cartfiles.h).
 enum
 {
-    TIC_CART_FILES = 16,
-    TIC_CART_FILE_NAME = 32,
+    TIC_CART_FILES = 64,
+    TIC_CART_FILE_NAME = 48,
     TIC_CALL_ARGS = 16,
 };
 
 typedef struct
 {
-    char name[TIC_CART_FILE_NAME]; // without the extension
-    const tic_script* script;
-    char* code; // behind as many line breaks as come before it in the cart
+    char name[TIC_CART_FILE_NAME];     // without the extension
+    char fileName[TIC_CART_FILE_NAME]; // with it, as io.open names it
+    const tic_script* script;          // NULL for a data file
+    char* code;                        // behind as many line breaks as come before it in the cart
+    s32 lines;                         // those line breaks
 } tic_cart_file;
 
 typedef struct
@@ -267,6 +270,8 @@ typedef struct
         const tic_cart_file* (*require)(tic_mem* memory, const char* name);
         bool (*call)(tic_mem* memory, const tic_cart_file* file, const char* func, const tic_value* args, s32 argc, tic_value* ret);
         const char* (*keep)(tic_mem* memory, const char* string);
+        // the text of a file, by its name with the extension: NULL for none
+        const char* (*read)(tic_mem* memory, const char* fileName, s32* size);
         bool (*library)(tic_mem* memory);
     } files;
 
@@ -282,6 +287,11 @@ void tic_core_vms_close(tic_core* core);
 
 // The file of the cart with that name, NULL for the main one or none.
 const tic_cart_file* tic_core_find_file(tic_mem* memory, const char* name);
+
+// The text of any file of the running cart, the main one too ("main.lua"),
+// by its name with the extension; NULL when there is none. It lives as long
+// as the cart runs.
+const char* tic_core_read_file(tic_mem* memory, const char* fileName, s32* size);
 
 // Starts the VM of a file in another language than the caller's, once, and
 // runs the file in it. NULL when it cannot.

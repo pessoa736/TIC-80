@@ -76,6 +76,12 @@ if(BUILD_WITH_LUA OR BUILD_WITH_MOON OR BUILD_WITH_YUE OR BUILD_WITH_FENNEL)
 
     target_compile_definitions(luaapi PRIVATE LUA_COMPAT_5_2)
 
+    # os.tmpname is taken out of every cart's os (luaapi.c); with POSIX the
+    # linker has no tmpnam to warn about.
+    if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Android)$")
+        set_source_files_properties(${LUA_DIR}/loslib.c PROPERTIES COMPILE_DEFINITIONS LUA_USE_POSIX)
+    endif()
+
     target_include_directories(luaapi
         PUBLIC ${THIRDPARTY_DIR}/lua
             ${CMAKE_SOURCE_DIR}/include

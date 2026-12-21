@@ -29,6 +29,7 @@
 #include "core.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 struct tic_vms
@@ -74,7 +75,13 @@ static void addFile(struct tic_vms* vms, const char* name, s32 size, const tic_s
         return;
 
     tic_cart_file* file = &vms->files[vms->count];
-    *file = (tic_cart_file){.code = code};
+    *file = (tic_cart_file){.code = code, .lines = lines};
+
+    if(vms->count == 0)
+        snprintf(file->fileName, sizeof file->fileName, "main%s", main && main->fileExtension ? main->fileExtension : "");
+    else
+        snprintf(file->fileName, sizeof file->fileName, "%.*s", size, name);
+
     // a data file has no language: it is read, not run
     file->script = vms->count++ == 0 ? main : tic_script_data_file(name, size) ? NULL
                                                                                : tic_script_for_file(name, size, main, code);
@@ -241,6 +248,24 @@ const tic_cart_file* tic_core_find_file(tic_mem* memory, const char* name)
     for(s32 i = 1; vms && i < vms->count; i++)
         if(strcmp(vms->files[i].name, name) == 0)
             return &vms->files[i];
+
+    return NULL;
+}
+
+const char* tic_core_read_file(tic_mem* memory, const char* fileName, s32* size)
+{
+    struct tic_vms* vms = ((tic_core*)memory)->vms;
+
+    for(s32 i = 0; vms && i < vms->count; i++)
+        if(strcmp(vms->files[i].fileName, fileName) == 0)
+        {
+            const char* text = vms->files[i].code + vms->files[i].lines;
+
+            if(size)
+                *size = (s32)strlen(text);
+
+            return text;
+        }
 
     return NULL;
 }

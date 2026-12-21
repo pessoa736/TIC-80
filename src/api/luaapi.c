@@ -27,6 +27,7 @@
 #include <lauxlib.h>
 #include <lualib.h>
 #include <ctype.h>
+#include <string.h>
 
 extern bool parse_note(const char* noteStr, s32* note, s32* octave);
 
@@ -1952,6 +1953,7 @@ void luaapi_open(lua_State* lua)
             {LUA_STRLIBNAME, luaopen_string},
             {LUA_MATHLIBNAME, luaopen_math},
             {LUA_DBLIBNAME, luaopen_debug},
+            {LUA_OSLIBNAME, luaopen_os},
             {NULL, NULL}};
 
     for(const luaL_Reg* lib = loadedlibs; lib->func; lib++)
@@ -1980,6 +1982,19 @@ void luaapi_open(lua_State* lua)
     lua_setfield(lua, -2, "cpath");
     lua_pushnil(lua);
     lua_setfield(lua, -2, "loadlib");
+
+    lua_pop(lua, 1);
+
+    // os only tells the time: time, clock, date and difftime stay.
+    static const char* const Machine[] = {"execute", "exit", "getenv", "remove", "rename", "tmpname", "setlocale"};
+
+    lua_getglobal(lua, LUA_OSLIBNAME);
+
+    for(size_t i = 0; i < sizeof Machine / sizeof Machine[0]; i++)
+    {
+        lua_pushnil(lua);
+        lua_setfield(lua, -2, Machine[i]);
+    }
 
     lua_pop(lua, 1);
 }
@@ -2357,7 +2372,7 @@ static int lua_require_file(lua_State* lua)
     lua_pop(lua, 1);
 
     if(!file->script)
-        return luaL_error(lua, "'%s' is a data file: it is read, not run", name);
+        return luaL_error(lua, "'%s' is a data file: it is read with io.open, not run", name);
 
     if(file->script == core->currentScript)
     {
@@ -2399,9 +2414,328 @@ static int lua_require_file(lua_State* lua)
     return 1;
 }
 
+// io and os of the fantasy computer: io reads the cart's own files, os
+// tells the time. Nothing reaches the real machine.
+
+#define CART_FILE_META "tic80.cartfile"
+
+// Lua 5.3 has no fail value of its own: nil is it.
+#if !defined(luaL_pushfail)
+#define luaL_pushfail(lua) lua_pushnil(lua)
+#endif
+
+typedef struct
+{
+    size_t size;
+    size_t pos;
+    bool closed;
+    char data[];
+} CartFileHandle;
+
+static CartFileHandle* checkCartFile(lua_State* lua, s32 index)
+{
+    CartFileHandle* file = luaL_checkudata(lua, index, CART_FILE_META);
+
+    if(file->closed)
+        luaL_error(lua, "attempt to use a closed file");
+
+    return file;
+}
+
+static bool readNumber(lua_State* lua, CartFileHandle* file)
+{
+    while(file->pos < file->size && isspace((u8)file->data[file->pos]))
+        file->pos++;
+
+    char buffer[64];
+    size_t size = 0;
+
+    while(file->pos < file->size && size < sizeof buffer - 1 && strchr("0123456789+-.xXaAbBcCdDeEfFpP", file->data[file->pos]))
+        buffer[size++] = file->data[file->pos++];
+
+    buffer[size] = '\0';
+
+    if(size && lua_stringtonumber(lua, buffer))
+        return true;
+
+    lua_pushnil(lua);
+    return false;
+}
+
+static bool readLine(lua_State* lua, CartFileHandle* file, bool keep)
+{
+    if(file->pos >= file->size)
+    {
+        lua_pushnil(lua);
+        return false;
+    }
+
+    const char* start = file->data + file->pos;
+    const char* end = memchr(start, '\n', file->size - file->pos);
+    const size_t size = end ? (size_t)(end - start) : file->size - file->pos;
+
+    lua_pushlstring(lua, start, size + (end && keep ? 1 : 0));
+    file->pos += size + (end ? 1 : 0);
+    return true;
+}
+
+static bool readChars(lua_State* lua, CartFileHandle* file, size_t count)
+{
+    if(file->pos >= file->size && count > 0)
+    {
+        lua_pushnil(lua);
+        return false;
+    }
+
+    const size_t size = MIN(count, file->size - file->pos);
+    lua_pushlstring(lua, file->data + file->pos, size);
+    file->pos += size;
+    return true;
+}
+
+// The formats of file:read from first on; as many values as formats.
+static s32 readFormats(lua_State* lua, CartFileHandle* file, s32 first, s32 last)
+{
+    if(first > last)
+    {
+        readLine(lua, file, false);
+        return 1;
+    }
+
+    s32 count = 0;
+
+    for(s32 i = first; i <= last; i++, count++)
+    {
+        bool ok;
+
+        if(lua_type(lua, i) == LUA_TNUMBER)
+            ok = readChars(lua, file, (size_t)luaL_checkinteger(lua, i));
+        else
+        {
+            const char* format = luaL_checkstring(lua, i);
+
+            if(*format == '*')
+                format++;
+
+            switch(*format)
+            {
+                case 'n': ok = readNumber(lua, file); break;
+                case 'l': ok = readLine(lua, file, false); break;
+                case 'L': ok = readLine(lua, file, true); break;
+                case 'a':
+                    lua_pushlstring(lua, file->data + file->pos, file->size - file->pos);
+                    file->pos = file->size;
+                    ok = true;
+                    break;
+                default: return luaL_argerror(lua, i, "invalid format");
+            }
+        }
+
+        if(!ok)
+            return count + 1;
+    }
+
+    return count;
+}
+
+static s32 cartFileRead(lua_State* lua)
+{
+    CartFileHandle* file = checkCartFile(lua, 1);
+    return readFormats(lua, file, 2, lua_gettop(lua));
+}
+
+static s32 cartFileLinesStep(lua_State* lua)
+{
+    CartFileHandle* file = lua_touserdata(lua, lua_upvalueindex(1));
+
+    if(file->closed)
+        return luaL_error(lua, "file is already closed");
+
+    const s32 formats = (s32)lua_tointeger(lua, lua_upvalueindex(2));
+    const s32 top = lua_gettop(lua);
+
+    for(s32 i = 0; i < formats; i++)
+        lua_pushvalue(lua, lua_upvalueindex(4 + i));
+
+    const s32 count = readFormats(lua, file, top + 1, top + formats);
+
+    // the first value nil: the file has ended
+    if(lua_isnil(lua, -count) && lua_toboolean(lua, lua_upvalueindex(3)))
+        file->closed = true;
+
+    return count;
+}
+
+// The iterator of file:lines and io.lines; toClose closes the file at its end.
+static s32 pushLines(lua_State* lua, s32 fileIndex, s32 first, bool toClose)
+{
+    const s32 formats = MAX(lua_gettop(lua) - first + 1, 0);
+
+    luaL_argcheck(lua, formats <= 250, first + 250, "too many arguments");
+
+    lua_pushvalue(lua, fileIndex);
+    lua_pushinteger(lua, formats);
+    lua_pushboolean(lua, toClose);
+
+    for(s32 i = 0; i < formats; i++)
+        lua_pushvalue(lua, first + i);
+
+    lua_pushcclosure(lua, cartFileLinesStep, 3 + formats);
+    return 1;
+}
+
+static s32 cartFileLines(lua_State* lua)
+{
+    checkCartFile(lua, 1);
+    return pushLines(lua, 1, 2, false);
+}
+
+static s32 cartFileSeek(lua_State* lua)
+{
+    CartFileHandle* file = checkCartFile(lua, 1);
+    static const char* const Modes[] = {"set", "cur", "end", NULL};
+    const s32 mode = luaL_checkoption(lua, 2, "cur", Modes);
+    const lua_Integer offset = luaL_optinteger(lua, 3, 0);
+    const lua_Integer base = mode == 0 ? 0 : mode == 1 ? (lua_Integer)file->pos
+                                                       : (lua_Integer)file->size;
+    const lua_Integer pos = base + offset;
+
+    if(pos < 0)
+    {
+        luaL_pushfail(lua);
+        lua_pushliteral(lua, "Invalid argument");
+        return 2;
+    }
+
+    file->pos = (size_t)pos;
+    lua_pushinteger(lua, pos);
+    return 1;
+}
+
+static s32 cartFileClose(lua_State* lua)
+{
+    CartFileHandle* file = checkCartFile(lua, 1);
+    file->closed = true;
+    lua_pushboolean(lua, true);
+    return 1;
+}
+
+static s32 cartFileWrite(lua_State* lua)
+{
+    checkCartFile(lua, 1);
+    return luaL_error(lua, "the cart's files are read-only");
+}
+
+static s32 cartFileToString(lua_State* lua)
+{
+    CartFileHandle* file = luaL_checkudata(lua, 1, CART_FILE_META);
+    lua_pushstring(lua, file->closed ? "file (closed)" : "file (cart)");
+    return 1;
+}
+
+static s32 ioOpenFile(lua_State* lua, const char* name)
+{
+    tic_core* core = getLuaCore(lua);
+    s32 size = 0;
+    const char* text = core->files.read((tic_mem*)core, name, &size);
+
+    if(!text)
+    {
+        luaL_pushfail(lua);
+        lua_pushfstring(lua, "%s: no such file in the cart", name);
+        lua_pushinteger(lua, 2);
+        return 3;
+    }
+
+    CartFileHandle* file = lua_newuserdata(lua, sizeof(CartFileHandle) + size);
+    file->size = size;
+    file->pos = 0;
+    file->closed = false;
+    memcpy(file->data, text, size);
+    luaL_setmetatable(lua, CART_FILE_META);
+    return 1;
+}
+
+static s32 lua_io_open(lua_State* lua)
+{
+    const char* name = luaL_checkstring(lua, 1);
+    const char* mode = luaL_optstring(lua, 2, "r");
+
+    if(strcmp(mode, "r") != 0 && strcmp(mode, "rb") != 0)
+    {
+        luaL_pushfail(lua);
+        lua_pushfstring(lua, "%s: the cart's files are read-only", name);
+        lua_pushinteger(lua, 13);
+        return 3;
+    }
+
+    return ioOpenFile(lua, name);
+}
+
+static s32 lua_io_lines(lua_State* lua)
+{
+    const char* name = luaL_checkstring(lua, 1);
+
+    if(ioOpenFile(lua, name) != 1)
+        return luaL_error(lua, "%s", lua_tostring(lua, -2));
+
+    lua_replace(lua, 1);
+    return pushLines(lua, 1, 2, true);
+}
+
+static s32 lua_io_type(lua_State* lua)
+{
+    luaL_checkany(lua, 1);
+    CartFileHandle* file = luaL_testudata(lua, 1, CART_FILE_META);
+
+    if(file)
+        lua_pushstring(lua, file->closed ? "closed file" : "file");
+    else
+        luaL_pushfail(lua);
+
+    return 1;
+}
+
+static void openCartIo(tic_core* core)
+{
+    lua_State* lua = core->currentVM;
+
+    static const luaL_Reg Methods[] =
+        {
+            {"read", cartFileRead},
+            {"lines", cartFileLines},
+            {"seek", cartFileSeek},
+            {"close", cartFileClose},
+            {"write", cartFileWrite},
+            {NULL, NULL},
+        };
+
+    luaL_newmetatable(lua, CART_FILE_META);
+    luaL_newlib(lua, Methods);
+    lua_setfield(lua, -2, "__index");
+    lua_pushcfunction(lua, cartFileToString);
+    lua_setfield(lua, -2, "__tostring");
+    lua_pop(lua, 1);
+
+    static const luaL_Reg Io[] =
+        {
+            {"open", lua_io_open},
+            {"lines", lua_io_lines},
+            {"type", lua_io_type},
+            {NULL, NULL},
+        };
+
+    luaL_newlibtable(lua, Io);
+    lua_pushlightuserdata(lua, core);
+    luaL_setfuncs(lua, Io, 1);
+    lua_setglobal(lua, "io");
+}
+
 void luaapi_files(tic_core* core)
 {
     lua_State* lua = core->currentVM;
+
+    openCartIo(core);
 
     lua_pushlightuserdata(lua, core);
     lua_getglobal(lua, "require");

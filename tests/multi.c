@@ -429,6 +429,69 @@ static void testDataFiles(tic_mem* tic)
     puts("data files ok");
 }
 
+// io reads the cart's own files and nothing else; os only tells the time.
+static void testCartIo(tic_mem* tic, const char* version)
+{
+    char code[2048];
+    snprintf(code, sizeof code,
+             "-- script: lua\n"
+             "%s"
+             "local f = assert(io.open('levels.txt'))\n"
+             "trace(io.type(f))\n"
+             "trace(f:read('l'))\n"
+             "trace(f:read('n') + f:read('n'))\n"
+             "f:read('l')\n"
+             "trace(f:read('a'))\n"
+             "trace(tostring(f:read('l')))\n"
+             "f:seek('set', 0)\n"
+             "trace(f:read(4))\n"
+             "f:close()\n"
+             "trace(io.type(f))\n"
+             "trace(select(2, pcall(f.read, f)):match('closed') ~= nil)\n"
+             "local n = 0\n"
+             "for line in io.lines('levels.txt') do n = n + 1 end\n"
+             "trace(n)\n"
+             "for a, b in io.lines('levels.txt', 'l', 'n') do trace(a .. b) break end\n"
+             "trace(select(2, io.open('nope.txt')))\n"
+             "trace(select(2, io.open('levels.txt', 'w')))\n"
+             "trace((select(2, pcall(io.lines, 'nope.txt'))):match('no such') ~= nil)\n"
+             "trace(io.open('main.lua'):read('l'))\n"
+             "trace(io.open('util.lua'):read('l'))\n"
+             "trace(io.write == nil and io.popen == nil and io.input == nil)\n"
+             "trace(type(os.time()) .. type(os.clock()) .. type(os.date('%%Y')) .. type(os.difftime(2, 1)))\n"
+             "trace(os.execute == nil and os.remove == nil and os.rename == nil and os.getenv == nil and os.exit == nil and os.tmpname == nil)\n"
+             "function TIC() end\n"
+             "-- @@@ file: levels.txt\n"
+             "title\n"
+             "3 4\n"
+             "rest of it\n"
+             "-- @@@ file: util.lua\n"
+             "return 1\n",
+             version);
+
+    run(tic, code);
+    expect("file\n"
+           "title\n"
+           "7\n"
+           "rest of it\n\n"
+           "nil\n"
+           "titl\n"
+           "closed file\n"
+           "true\n"
+           "3\n"
+           "title3\n"
+           "nope.txt: no such file in the cart\n"
+           "levels.txt: the cart's files are read-only\n"
+           "true\n"
+           "-- script: lua\n"
+           "return 1\n"
+           "true\n"
+           "numbernumberstringnumber\n"
+           "true\n");
+
+    printf("cart io %s ok\n", *version ? "5.5" : "5.3");
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -458,6 +521,8 @@ int main(void)
     testFlatten(tic);
     testNoDisk(tic);
     testDataFiles(tic);
+    testCartIo(tic, "");
+    testCartIo(tic, "-- lua: 5.5\n");
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif

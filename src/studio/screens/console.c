@@ -5011,6 +5011,14 @@ static void onHelp_files(Console* console)
               "data), renames (F2), copies (CTRL+D), deletes (DEL) and opens\n"
               "(ENTER) files. Data files are read, not run.\n"
               "\n"
+              "In Lua, io reads the cart's own files and nothing else:\n"
+              "\n"
+              "  for line in io.lines(\"levels.txt\") do ... end\n"
+              "  local f = io.open(\"map.csv\") f:read(\"a\") f:close()\n"
+              "\n"
+              "read takes \"l\" \"L\" \"n\" \"a\" or a count; seek and lines too.\n"
+              "They are read-only. os has time, clock, date and difftime only.\n"
+              "\n"
               "The code editor shows one file at a time: CTRL+PGUP/PGDN step\n"
               "through them, and ALL FILES in its menu shows the whole code.");
 }

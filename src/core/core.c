@@ -1171,6 +1171,7 @@ tic_mem* tic_core_create(s32 samplerate, tic80_pixel_color_format format)
     core->files.require = tic_core_require;
     core->files.call = tic_core_call;
     core->files.keep = tic_core_keep_string;
+    core->files.read = tic_core_read_file;
     core->files.library = tic_core_starting_library;
 
     tic_api_reset(&core->memory);

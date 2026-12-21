@@ -60,6 +60,15 @@
 #define LUAMOD_API static
 #define lua_ident  lua55_ident
 
+// os.tmpname is taken out of every cart's os (luaapi.c): no temporary file
+// name, and no tmpnam for the linker to warn about.
+#define LUA_TMPNAMBUFSIZE 2
+#define lua_tmpnam(b, e) \
+    {                    \
+        (b)[0] = '\0';   \
+        (e) = 1;         \
+    }
+
 #define MAKE_LIB
 #include "onelua.c"
 
