@@ -5,7 +5,11 @@
 option(BUILD_WITH_JS "JS Enabled" ${BUILD_WITH_ALL})
 message("BUILD_WITH_JS: ${BUILD_WITH_JS}")
 
-if(BUILD_WITH_JS)
+# TypeScript runs on the same QuickJS, after Sucrase takes the types out.
+option(BUILD_WITH_TS "TypeScript Enabled" ${BUILD_WITH_ALL})
+message("BUILD_WITH_TS: ${BUILD_WITH_TS}")
+
+if(BUILD_WITH_JS OR BUILD_WITH_TS)
 
     if(PREFER_SYSTEM_LIBRARIES)
         find_path(quickjs_INCLUDE_DIR NAMES quickjs.h PATH_SUFFIXES quickjs-ng quickjs)
@@ -88,6 +92,10 @@ if(BUILD_WITH_JS)
         endif()
     endif()
 
+endif()
+
+if(BUILD_WITH_JS)
+
     set(JS_SRC
         ${CMAKE_SOURCE_DIR}/src/api/js.c
         ${CMAKE_SOURCE_DIR}/src/api/parse_note.c
@@ -106,5 +114,38 @@ if(BUILD_WITH_JS)
         PRIVATE
             ${CMAKE_SOURCE_DIR}/include
             ${CMAKE_SOURCE_DIR}/src
+    )
+endif()
+
+if(BUILD_WITH_TS)
+
+    # vendor/sucrase/ts2js.js as a C array: it is JavaScript, and QuickJS
+    # runs it in a context of its own (src/api/js.c, transpile).
+    set(TS2JS_SOURCE ${CMAKE_SOURCE_DIR}/vendor/sucrase/ts2js.js)
+    set(TS2JS_HEADER ${CMAKE_BINARY_DIR}/sucrase/ts2js.h)
+
+    add_custom_command(
+        OUTPUT ${TS2JS_HEADER}
+        COMMAND ${CMAKE_COMMAND} -DINPUT=${TS2JS_SOURCE} -DOUTPUT=${TS2JS_HEADER}
+            -P ${CMAKE_SOURCE_DIR}/cmake/ts2js.cmake
+        DEPENDS ${TS2JS_SOURCE} ${CMAKE_SOURCE_DIR}/cmake/ts2js.cmake
+        COMMENT "Embedding the TypeScript transpiler"
+    )
+
+    add_library(ts ${TIC_RUNTIME} ${CMAKE_SOURCE_DIR}/src/api/ts.c ${TS2JS_HEADER})
+
+    if(NOT BUILD_STATIC)
+        set_target_properties(ts PROPERTIES PREFIX "")
+    else()
+        target_compile_definitions(ts INTERFACE TIC_BUILD_WITH_TS=1)
+    endif()
+
+    target_link_libraries(ts PRIVATE runtime quickjs)
+    target_include_directories(ts
+        PRIVATE
+            ${CMAKE_SOURCE_DIR}/include
+            ${CMAKE_SOURCE_DIR}/src
+            ${CMAKE_SOURCE_DIR}/src/api
+            ${CMAKE_BINARY_DIR}/sucrase
     )
 endif()

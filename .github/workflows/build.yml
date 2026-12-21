@@ -158,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/stubs"
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           for lang in "${langs[@]}"; do
             # Every language flag on every pass, so nothing can stick in the
             # cache from the previous one — which is what the --fresh here used
@@ -315,7 +315,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/stubs"
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           for lang in "${langs[@]}"; do
             # Every language flag on every pass, so nothing can stick in the
             # cache from the previous one — which is what the --fresh here used
@@ -469,7 +469,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/stubs"
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           for lang in "${langs[@]}"; do
             # Every language flag on every pass, so nothing can stick in the
             # cache from the previous one — which is what the --fresh here used
@@ -608,7 +608,7 @@ jobs:
         run: |
           cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/3DS.cmake \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_WITH_ALL=ON \
-            -DBUILD_WITH_SCHEME=OFF -DBUILD_WITH_JS=OFF -DBUILD_WITH_PYTHON=OFF
+            -DBUILD_WITH_SCHEME=OFF -DBUILD_WITH_JS=OFF -DBUILD_WITH_TS=OFF -DBUILD_WITH_PYTHON=OFF
           cmake --build build --parallel
 
       - name: Deploy
@@ -736,7 +736,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/stubs"
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           for lang in "${langs[@]}"; do
             # Every language flag on every pass, so nothing can stick in the
             # cache from the previous one — which is what the --fresh here used
@@ -892,7 +892,7 @@ jobs:
           if command -v ccache >/dev/null; then
             launcher="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
           fi
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           for lang in "${langs[@]}"; do
             # Every language flag on every pass, so nothing can stick in the
             # cache from the previous one — which is what the --fresh here used
@@ -1608,7 +1608,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           stage="$GITHUB_WORKSPACE/build/players"
           rm -rf "$stage"
           for lang in "${langs[@]}"; do
@@ -1687,7 +1687,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           for lang in "${langs[@]}"; do
             flags=(-DBUILD_WITH_ALL=OFF)
             for l in "${langs[@]}"; do
@@ -1804,7 +1804,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           stage="$GITHUB_WORKSPACE/build/players-webgpu"
           rm -rf "$stage"
           for lang in "${langs[@]}"; do
@@ -1844,7 +1844,7 @@ jobs:
         run: |
           set -euo pipefail
           stage="$GITHUB_WORKSPACE/build/players-webgpu"
-          langs=(lua lua55 ruby js moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
+          langs=(lua lua55 ruby js ts moon yue fennel scheme squirrel wren wasm janet python miniscript forth gravity)
           files=()
           for lang in "${langs[@]}"; do
             js="$stage/$lang/webgpu/tic80.js"

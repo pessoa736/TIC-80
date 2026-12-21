@@ -292,6 +292,27 @@ static void testBridgeErrors(tic_mem* tic)
     puts("bridge errors ok");
 }
 
+#if defined(TIC_BUILD_WITH_TS)
+// TypeScript files lose their types before they run, as modules too.
+static void testTypescript(tic_mem* tic)
+{
+    run(tic,
+        "-- script: lua\n"
+        "local ts = require 'lib'\n"
+        "trace(ts.area(3, 4))\n"
+        "function TIC() end\n"
+        "// @@@ file: lib.ts\n"
+        "const shapes = require('shapes')\n"
+        "function area(w: number, h: number): number { return new shapes.Rect(w, h).area() }\n"
+        "// @@@ file: shapes.ts\n"
+        "class Rect { constructor(private w: number, private h: number) {} area(): number { return this.w * this.h } }\n"
+        "module.exports.Rect = Rect\n");
+    expect("12\n");
+
+    puts("typescript ok");
+}
+#endif
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -318,6 +339,9 @@ int main(void)
     testTwoLuas(tic);
     testErrorLines(tic);
     testBridgeErrors(tic);
+#if defined(TIC_BUILD_WITH_TS)
+    testTypescript(tic);
+#endif
     testSingleAfterMulti(tic);
 
     tic_core_close(tic);

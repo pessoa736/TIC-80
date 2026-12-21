@@ -51,6 +51,8 @@ To make a retro styled game, the whole process of creation and execution takes p
   [Moonscript](https://moonscript.org),
   [YueScript](https://yuescript.org),
   [Javascript](https://developer.mozilla.org/en-US/docs/Web/JavaScript),
+  [TypeScript](https://www.typescriptlang.org) (types taken out by
+  [Sucrase](https://github.com/alangpierce/sucrase); see `templates/typescript`),
   [Fennel](https://fennel-lang.org),
   [Scheme](https://www.scheme.org/),
   [Squirrel](https://www.squirrel-lang.org),

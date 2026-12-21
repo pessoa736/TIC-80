@@ -1,0 +1,106 @@
+// TIC-80's API for a `// script: ts` cart, for the editor's completion and
+// type checks. TIC-80 itself does not read this file: it takes the types out
+// and runs the cart (src/api/ts.c). tests/ts.c checks that every function of
+// the API (TIC_API_LIST in src/api.h) is declared here.
+
+/** A palette index, 0 to 15. */
+type Color = number;
+
+/** Colors drawn as transparent: one index, or several. */
+type ColorKey = number | number[];
+
+// The cart defines TIC, and BOOT, SCN(scanline), BDR(row) and MENU(index) if
+// it wants them; they are not declared here, since a declaration and the
+// cart's own function would clash.
+
+// drawing
+declare function cls(color?: Color): void;
+declare function pix(x: number, y: number, color: Color): void;
+declare function pix(x: number, y: number): Color;
+declare function line(x0: number, y0: number, x1: number, y1: number, color: Color): void;
+declare function rect(x: number, y: number, w: number, h: number, color: Color): void;
+declare function rectb(x: number, y: number, w: number, h: number, color: Color): void;
+declare function rrect(x: number, y: number, w: number, h: number, color: Color, radius?: number, exponent?: number): void;
+declare function rrectb(x: number, y: number, w: number, h: number, color: Color, radius?: number, exponent?: number): void;
+declare function circ(x: number, y: number, radius: number, color: Color): void;
+declare function circb(x: number, y: number, radius: number, color: Color): void;
+declare function elli(x: number, y: number, a: number, b: number, color: Color): void;
+declare function ellib(x: number, y: number, a: number, b: number, color: Color): void;
+declare function tri(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, color: Color): void;
+declare function trib(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, color: Color): void;
+declare function ttri(
+    x1: number, y1: number, x2: number, y2: number, x3: number, y3: number,
+    u1: number, v1: number, u2: number, v2: number, u3: number, v3: number,
+    texsrc?: number, chromakey?: ColorKey, z1?: number, z2?: number, z3?: number): void;
+declare function paint(x: number, y: number, color: Color, bordercolor?: Color): void;
+declare function clip(x: number, y: number, width: number, height: number): void;
+declare function clip(): void;
+declare function spr(id: number, x: number, y: number, colorkey?: ColorKey, scale?: number, flip?: number, rotate?: number, w?: number, h?: number): void;
+declare function map(
+    x?: number, y?: number, w?: number, h?: number, sx?: number, sy?: number, colorkey?: ColorKey, scale?: number,
+    remap?: (tile: number, x: number, y: number) => number | [tile: number, flip?: number, rotate?: number]): void;
+/** Returns the width of the text in pixels. */
+declare function print(text: unknown, x?: number, y?: number, color?: Color, fixed?: boolean, scale?: number, smallfont?: boolean): number;
+/** Returns the width of the text in pixels. */
+declare function font(text: unknown, x: number, y: number, chromakey: ColorKey, char_width: number, char_height: number, fixed?: boolean, scale?: number, alt?: boolean): number;
+declare function vbank(bank: number): number;
+declare function vbank(): number;
+
+// input
+/** With no id, every button as a bit mask. */
+declare function btn(): number;
+declare function btn(id: number): boolean;
+declare function btnp(): number;
+declare function btnp(id: number, hold?: number, period?: number): boolean;
+declare function btnr(): number;
+declare function btnr(id: number): boolean;
+declare function key(code?: number): boolean;
+declare function keyp(code?: number, hold?: number, period?: number): boolean;
+declare function keyr(code?: number): boolean;
+declare function mouse(): [x: number, y: number, left: boolean, middle: boolean, right: boolean, scrollx: number, scrolly: number];
+
+// sound
+declare function sfx(id: number, note?: number | string, duration?: number, channel?: number, volume?: number | [left: number, right: number], speed?: number): void;
+declare function music(track?: number, frame?: number, row?: number, loop?: boolean, sustain?: boolean, tempo?: number, speed?: number): void;
+declare function fft(start_freq: number, end_freq?: number): number;
+declare function ffts(start_freq: number, end_freq?: number): number;
+declare function fftr(start_freq: number, end_freq?: number): number;
+declare function fftrs(start_freq: number, end_freq?: number): number;
+declare function vqt(bin: number): number;
+declare function vqts(bin: number): number;
+declare function vqtr(bin: number): number;
+declare function vqtrs(bin: number): number;
+declare function vqtw(bin: number): number;
+declare function vqtsw(bin: number): number;
+declare function vqtrw(bin: number): number;
+declare function vqtrsw(bin: number): number;
+
+// map and sprite flags
+declare function mget(x: number, y: number): number;
+declare function mset(x: number, y: number, tile_id: number): void;
+declare function fget(sprite_id: number, flag: number): boolean;
+declare function fset(sprite_id: number, flag: number, bool: boolean): void;
+
+// memory
+declare function peek(addr: number, bits?: number): number;
+declare function poke(addr: number, value: number, bits?: number): void;
+declare function peek1(addr: number): number;
+declare function poke1(addr: number, value: number): void;
+declare function peek2(addr: number): number;
+declare function poke2(addr: number, value: number): void;
+declare function peek4(addr: number): number;
+declare function poke4(addr: number, value: number): void;
+declare function memcpy(dest: number, source: number, size: number): void;
+declare function memset(dest: number, value: number, size: number): void;
+declare function pmem(index: number, value: number): number;
+declare function pmem(index: number): number;
+declare function sync(mask?: number, bank?: number, tocart?: boolean): void;
+
+// system
+declare function trace(message: unknown, color?: Color): void;
+/** Milliseconds since the cart started. */
+declare function time(): number;
+/** Seconds since 1 January 1970. */
+declare function tstamp(): number;
+declare function exit(): void;
+declare function reset(): void;

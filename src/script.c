@@ -46,6 +46,10 @@ extern tic_script EXPORT_SCRIPT(Ruby);
 extern tic_script EXPORT_SCRIPT(Js);
 #endif
 
+#if defined(TIC_BUILD_WITH_TS)
+extern tic_script EXPORT_SCRIPT(Ts);
+#endif
+
 #if defined(TIC_BUILD_WITH_MOON)
 extern tic_script EXPORT_SCRIPT(Moon);
 #endif
@@ -151,6 +155,10 @@ static const tic_script* Scripts[MAX_SUPPORTED_LANGS + 1] =
         &EXPORT_SCRIPT(Squirrel),
 #endif
 
+#if defined(TIC_BUILD_WITH_TS)
+        &EXPORT_SCRIPT(Ts),
+#endif
+
 #if defined(TIC_BUILD_WITH_WASM)
         &EXPORT_SCRIPT(Wasm),
 #endif
@@ -186,6 +194,10 @@ static struct LangRuntimeVersion LangRuntimeVersions[MAX_SUPPORTED_LANGS + 1] =
 
 #if defined(TIC_BUILD_WITH_JS)
         {"js", TIC_RUNTIME_VERSION_JS},
+#endif
+
+#if defined(TIC_BUILD_WITH_TS)
+        {"ts", TIC_RUNTIME_VERSION_TS},
 #endif
 
 #if defined(TIC_BUILD_WITH_MOON)

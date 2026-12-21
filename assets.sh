@@ -90,6 +90,7 @@ demos/font.lua                          font
 demos/gravitydemo.gravity               gravity
 demos/janetdemo.janet                   janetdemo
 demos/jsdemo.js                         jsdemo
+demos/tsdemo.ts                         tsdemo
 demos/miniscriptdemo.ms                 miniscriptdemo
 demos/moondemo.moon                     moondemo
 demos/music.lua                         music
@@ -109,6 +110,7 @@ demos/yuedemo.yue                       yuedemo
 demos/bunny/forthmark.fth               forthmark
 demos/bunny/janetmark.janet             janetmark
 demos/bunny/jsmark.js                   jsmark
+demos/bunny/tsmark.ts                   tsmark
 demos/bunny/luamark.lua                 luamark
 demos/bunny/lua55mark.lua               lua55mark
 demos/bunny/miniscriptmark.ms           miniscriptmark

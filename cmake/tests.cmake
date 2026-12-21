@@ -34,6 +34,12 @@ if(BUILD_TESTS)
         tic80_add_test(js-test)
     endif()
 
+    if(BUILD_WITH_TS)
+        add_executable(ts-test ${CMAKE_SOURCE_DIR}/tests/ts.c)
+        target_link_libraries(ts-test PRIVATE ts tic80core)
+        tic80_add_test(ts-test ${CMAKE_SOURCE_DIR}/templates/typescript/tic80.d.ts)
+    endif()
+
     if(BUILD_WITH_LUA)
         add_executable(lua-test ${CMAKE_SOURCE_DIR}/tests/lua.c)
         target_link_libraries(lua-test PRIVATE lua tic80core)
@@ -50,6 +56,9 @@ if(BUILD_TESTS)
         # Several files in one cart: modules, the bridge, error lines.
         add_executable(multi-test ${CMAKE_SOURCE_DIR}/tests/multi.c)
         target_link_libraries(multi-test PRIVATE lua lua55 js tic80core)
+        if(BUILD_WITH_TS)
+            target_link_libraries(multi-test PRIVATE ts)
+        endif()
         tic80_add_test(multi-test)
     endif()
 

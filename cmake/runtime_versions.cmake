@@ -75,6 +75,16 @@ if(EXISTS "${QUICKJS_DIR}/quickjs.h")
     endif()
 endif()
 
+# TypeScript: Sucrase's version, pinned in vendor/sucrase/package.json, over
+# QuickJS's.
+set(TIC_RT_TS "unknown")
+if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/sucrase/package.json")
+    file(STRINGS "${CMAKE_SOURCE_DIR}/vendor/sucrase/package.json" SUCRASE_VERSION_LINE REGEX "\"sucrase\"")
+    if(SUCRASE_VERSION_LINE MATCHES "([0-9]+\\.[0-9]+\\.[0-9]+)")
+        set(TIC_RT_TS "Sucrase ${CMAKE_MATCH_1} on ${TIC_RT_JS}")
+    endif()
+endif()
+
 if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/moonscript/README.txt")
     file(STRINGS "${CMAKE_SOURCE_DIR}/vendor/moonscript/README.txt" MOON_VERSION_LINE REGEX "^MoonScript[ \t]+[0-9]+\\.[0-9]+\\.[0-9]+")
     if(MOON_VERSION_LINE)
