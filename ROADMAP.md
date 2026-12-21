@@ -105,7 +105,7 @@ O código continua num texto só, dividido por linhas `-- @@@ file: nome.ext`. U
 - [x] Erro com a linha certa do cart, em qualquer arquivo (Lua e JS)
 - [x] Lua 5.3, Lua 5.5 e JS chamam e são chamados; WASM, Fennel, MoonScript e YueScript são chamados
 - [x] `export` html, win e mac juntam tudo num script só quando dá (só Lua 5.3 ou só JS), para rodar no TIC-80 oficial; senão avisam que o cart precisa do player do fork
-- [ ] Players deste fork no GitHub Releases, para os carts que não dá para juntar
+- [x] Players deste fork no GitHub Releases, para os carts que não dá para juntar: o workflow **Fork release**, rodado à mão com uma tag `fork-...`
 - [x] Help: `help files`, com `require`, a linha `@@@ file:`, a ponte e o export
 
 **Pronto quando** um cart com Lua e TypeScript roda usando `require`.
@@ -127,9 +127,9 @@ meu-jogo/        só com "project meu-jogo"
 
 Os arquivos:
 
-- [ ] O cart como árvore: um arquivo por script e por parte, no mesmo formato de texto da pasta, gerado e lido sem tocar no disco
-- [ ] Linha em branco entre as linhas de `assets/`. Sem ela, mudar tiles vizinhos em dois aparelhos dá conflito
-- [ ] Recusar arquivo com marca de conflito. O loader de hoje aceita sem avisar e perde os tiles dali para baixo: no teste, sobraram 7 de 181
+- [x] O cart como árvore: um arquivo por script e por parte, gerado e lido sem tocar no disco (`src/studio/cartree.c`)
+- [x] Linha em branco entre as linhas de `assets/`. Sem ela, mudar tiles vizinhos em dois aparelhos dá conflito
+- [x] Recusar arquivo com marca de conflito, dizendo qual (o loader da pasta ainda aceita sem avisar e perde os tiles dali para baixo: no teste, sobraram 7 de 181)
 - [ ] Opcional: `project <nome>` abre o cart como pasta, portado de `antigo/lua54` sem as pastas do LuaRocks; `save` e `load` de pasta usam as seções de texto de `src/studio/project.c` (pedem `-DBUILD_PRO=On`)
 - [ ] Na pasta: `.gitattributes` com `eol=lf` e `.gitignore` com `*.wasm`
 
