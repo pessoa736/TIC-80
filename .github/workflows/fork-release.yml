@@ -61,7 +61,7 @@ jobs:
           # the first release counts from the official main this fork follows
           range=${last:+$last..HEAD}
           range=${range:-origin/main..HEAD}
-          git log --format=%s "$range" | grep -E '^(feat[(:!]|Merge (branch .)?feat/)' > feats.txt || true
+          git log --format=%s "$range" | grep -E '^(feat[(:!]|Merge (branch .)?feat/)' | awk '!seen[$0]++' > feats.txt || true
           echo "since ${last:-the start}: $(wc -l < feats.txt) features"
           cat feats.txt
           if [ -s feats.txt ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
