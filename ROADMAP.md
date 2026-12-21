@@ -11,7 +11,7 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [1. Fork em dia](#1-fork-em-dia) | Feito | – |
 | [2. Linguagem perdida ao salvar](#2-linguagem-perdida-ao-salvar-fixlang-chunk) | Falta abrir o PR | Sim |
 | [3. Lua 5.5](#3-lua-55-featlua55) | Pronto no branch, falta abrir o PR | Possível |
-| [4. TypeScript](#4-typescript-feattypescript) | Protótipo rodou | Possível, com issue antes |
+| [4. TypeScript](#4-typescript-feattypescript) | Pronto no branch, falta a issue e o PR | Possível, com issue antes |
 | [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | `require` e ponte prontos no `fork`; falta o export | Não |
 | [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Formato testado, tela desenhada | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
@@ -86,11 +86,12 @@ O Lua 5.5.1 entra ao lado do 5.3, escolhido por uma linha no cabeçalho. Sem a l
 O TypeScript vira JavaScript na hora de rodar, com o [Sucrase](https://github.com/alangpierce/sucrase) embutido (201 KB), e usa o QuickJS que o TIC-80 já tem.
 
 - [ ] Abrir uma issue no oficial antes do PR: em 2017 o autor [recusou pelo peso do compilador](https://github.com/nesbox/TIC-80/issues/290)
-- [ ] Separar o binding de JS em `src/api/jsapi.c`
-- [ ] `src/api/ts.c`, `cmake/ts.cmake` e `vendor/sucrase/`
-- [ ] `templates/typescript/tic80.d.ts`, gerado a partir de `TIC_API_LIST`
-- [ ] Demo, bunnymark e teste de conformidade
-- [ ] Help: a linguagem `ts`
+- [x] Binding de JS compartilhado: `src/api/ts.c` compila o `js.c` de novo com o nome `ts`, como o Lua 5.5 faz com o `lua.c`
+- [x] `src/api/ts.c`, `cmake/ts2js.cmake` e `vendor/sucrase/` (Sucrase 3.35.1, com `build.sh` para refazer)
+- [x] `templates/typescript/tic80.d.ts` e `tsconfig.json`; o `ts-test` confere que toda função de `TIC_API_LIST` está declarada
+- [x] Demo, bunnymark e teste de conformidade
+- [x] Help: a linguagem `ts` (no README, em `new ts` e em `help version`)
+- [x] No `fork`: arquivo `.ts` num cart de vários arquivos
 
 **Pronto quando** o cart roda e o VS Code completa a API.
 
