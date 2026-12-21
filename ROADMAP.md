@@ -2,7 +2,7 @@
 
 O que este fork acrescenta ao [TIC-80 oficial](https://github.com/nesbox/TIC-80), em que ordem, e o que falta em cada etapa. Ao terminar uma tarefa, marque a caixa aqui. Os motivos e as medidas de cada escolha estão no [plano](plan.md).
 
-Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do oficial (1.5-dev); o que este fork acrescenta fica no branch `fork`.
+Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do oficial (1.5-dev); o que este fork acrescenta fica no branch `fork`.
 
 ## Situação
 
@@ -17,7 +17,7 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
 | [8. vVPU](#8-vvpu-fork) | Protótipo rodou | Pouco provável |
 | [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | A começar | Não |
-| [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | A começar | Não |
+| [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | Tela do cartão e editor de um arquivo prontos no `fork` | Não |
 | [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
 | [11. os e io](#11-os-e-io-direto-no-main) | A portar | Não |
 | [12. Rhai](#12-rhai-fork) | Protótipo rodou | Pouco provável |
@@ -27,7 +27,7 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 
 ## Lançamentos
 
-- Todo push no `fork` roda a Build em todas as plataformas e os testes das features (Lua, Lua 5.5, JS, TypeScript, vários arquivos, cart como árvore e a conformidade da API) no Linux x64 e arm64, no Windows e no macOS.
+- Todo push no `fork` roda a Build em todas as plataformas e os testes das features (Lua, Lua 5.5, JS, TypeScript, vários arquivos, cart como árvore, arquivos do cart, tela do cartão, editor de código, git e a conformidade da API) no Linux x64 e arm64, no Windows e no macOS.
 - Se tudo passar e houver commit novo começando com `feat` (ou um merge de `feat/...`) desde o último `fork-*`, a Build publica um pre-release com os players **sem o PRO**: Windows, Linux, Linux arm64, macOS Intel e Apple, web e Android.
 - Os players **com o PRO** não vão para o GitHub: ficam um dia como artefato da Build e vão para a pasta *TIC-80 fork PRO* no Drive.
 - O console, o 3DS, o Switch, o Raspberry Pi e a web só compilam no CI: não há como rodar os testes neles lá.
@@ -217,9 +217,15 @@ Só neste fork: o oficial [recusou limite de CPU](https://github.com/nesbox/TIC-
 
 ### 10. Vários scripts num cart: interface (`fork`)
 
-- [ ] Uma aba por arquivo no editor de código
-- [ ] Criar, renomear e apagar arquivo
-- [ ] Help: as teclas das abas
+O cart é um cartão de memória: o pedaço de código (64 KB, 512 KB no PRO) guarda todos os arquivos, e cada arquivo ocupa blocos de 1 KB, como no cartão do PS1.
+
+- [x] Tela própria do cartão, com o ícone de cartão na barra (ALT+6): grade de blocos (64, ou 512 no PRO), uma cor por arquivo, e a lista com nome e blocos
+- [x] Criar arquivo de código (INS) e de dados `.txt` `.json` `.csv` (SHIFT+INS), renomear (F2), copiar (CTRL+D), apagar com confirmação (DEL) e abrir (ENTER ou clique duplo); tudo tem que caber no cartão
+- [x] Arquivos de dados: ficam no cart e não rodam; `require` de um deles dá erro, e o export recusa juntar um cart que tem
+- [x] O editor de código mostra um arquivo por vez, sem as linhas `@@@`; CTRL+PGUP e CTRL+PGDN passam de arquivo; o erro de um arquivo abre ele na linha certa
+- [x] Opção ALL FILES no menu do editor para ver o código inteiro, como antes
+- [x] Help: `help files` com a tela do cartão e as teclas
+- [ ] Ler os arquivos de dados de dentro do cart (depende da etapa 11)
 
 **Pronto quando** dá para editar um cart de três arquivos sem ver as linhas `@@@`.
 

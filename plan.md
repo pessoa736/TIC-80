@@ -244,6 +244,8 @@ Manter um texto só evita mexer no formato `.tic`, no `.png` e no projeto em tex
 - **Uma VM por arquivo de outra linguagem**, aberta no primeiro `require`. Arquivo na mesma linguagem de quem chama é módulo comum, na mesma VM. Cart de um arquivo só roda como hoje.
 - **Passam pela ponte:** número, booleano, texto e vetor da vVPU. Tabela e objeto não passam.
 - **A linha do erro é a do cart**, seja qual for o arquivo.
+- **Tudo cabe no cartão.** Os arquivos dividem o pedaço de código do cart (64 KB, 512 KB no PRO). A tela do cartão mostra quantos blocos de 1 KB cada um ocupa e recusa o que não couber.
+- **Arquivo de dados não roda.** `.txt`, `.json` e `.csv` ficam no cart para serem lidos; o `require` de um deles dá erro.
 - **Todos os `.rs` do cart viram um WASM só**, porque o cart tem um chunk binário.
 
 Chamar Rust a partir do Lua custa 69 ns, e JS, 87 ns. Uma função do TIC-80 como `pix` custa 42 ns.
@@ -409,7 +411,7 @@ A ordem começa pelo que é pequeno e já está provado, e deixa o Rhai por últ
 7. **Rust.** Compilar e rodar já está provado; falta ligar o Ctrl+R. Pronto quando o erro do `rustc` aparece no console.
 8. **vVPU.** Primeiro o núcleo em C com a RAM própria, depois Lua, JS, TypeScript e Rust.
 9. **Clock.** O contador do Lua e a lentidão. Os contadores das outras linguagens entram no `fork` quando elas chegarem. Pronto quando um cart com `-- clock: 3.58` fica lento no mesmo ponto em Lua e em TypeScript.
-10. **Vários scripts, a interface.** Abas no editor.
+10. **Vários scripts, a interface.** O cart como cartão de memória: uma tela própria com blocos de 1 KB (64, ou 512 no PRO) para criar, renomear, copiar, apagar e abrir arquivos, de código ou de dados (`.txt`, `.json`, `.csv`). O editor de código mostra um arquivo por vez, e a opção ALL FILES volta ao código inteiro.
 11. **`io` e `os` só do fantasy computer.** Ler os arquivos do próprio cart e o relógio, nada da máquina. Proposta, esperando seu ok.
 12. **Rhai.** Com o contador do clock.
 13. **Help.** Cada branch já atualiza o `help` da sua parte: `spec`, `ram`, `api`, `commands`, `keys` e `license`. No fim, uma revisão no `main` confere o `help` inteiro com tudo junto.
