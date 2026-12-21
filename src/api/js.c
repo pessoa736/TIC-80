@@ -1796,6 +1796,154 @@ static void evalJs(tic_mem* tic, const char* code)
         JS_FreeValue(ctx, ret);
 }
 
+#if defined(TIC_TS)
+
+// ts.c compiles this file a second time as the "ts" language: TypeScript is
+// JavaScript once Sucrase takes the types out, so everything above runs it.
+
+#include "ts2js.h"
+
+// The transpiler runs in a QuickJS context of its own, made for one call and
+// thrown away, so nothing of it reaches the cart's. Sucrase keeps every line
+// where it was: an error in the output names the cart's line. A syntax error
+// goes to the console and gives NULL. Free the result with free().
+static char* transpile(tic_core* core, const char* code)
+{
+    JSRuntime* rt = JS_NewRuntime();
+    JSContext* ctx = JS_NewContext(rt);
+    JS_SetContextOpaque(ctx, core);
+    char* out = NULL;
+
+    JSValue lib = JS_Eval(ctx, TsCompiler, sizeof TsCompiler - 1, "ts2js", JS_EVAL_TYPE_GLOBAL);
+
+    if(JS_IsException(lib))
+        js_std_dump_error(ctx);
+    else
+    {
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue func = JS_GetPropertyStr(ctx, global, "__ts2js");
+        JSValue arg = JS_NewString(ctx, code);
+        JSValue ret = JS_Call(ctx, func, global, 1, (JSValueConst*)&arg);
+
+        if(JS_IsException(ret))
+            js_std_dump_error(ctx);
+        else
+        {
+            const char* text = JS_ToCString(ctx, ret);
+
+            if(text)
+                out = strdup(text);
+
+            JS_FreeCString(ctx, text);
+        }
+
+        JS_FreeValue(ctx, ret);
+        JS_FreeValue(ctx, arg);
+        JS_FreeValue(ctx, func);
+        JS_FreeValue(ctx, global);
+    }
+
+    JS_FreeValue(ctx, lib);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+
+    return out;
+}
+
+static bool initTypescript(tic_mem* tic, const char* code)
+{
+    closeJavascript(tic);
+
+    char* js = transpile((tic_core*)tic, code);
+    const bool done = js && initJavascript(tic, js);
+
+    free(js);
+    return done;
+}
+
+static void evalTypescript(tic_mem* tic, const char* code)
+{
+    if(!((tic_core*)tic)->currentVM)
+        return;
+
+    char* js = transpile((tic_core*)tic, code);
+
+    if(js)
+        evalJs(tic, js);
+
+    free(js);
+}
+
+// A runtime error has the JavaScript stack, on the cart's lines; a syntax
+// error is Sucrase's, which ends its first line with "(line:column)".
+static s32 tsErrorLine(tic_mem* memory, const char* text)
+{
+    const s32 line = jsErrorLine(memory, text);
+
+    if(line)
+        return line;
+
+    const char* end = strchr(text, '\n');
+
+    if(!end)
+        end = text + strlen(text);
+
+    const char* open = end;
+
+    while(open > text && *open != '(')
+        open--;
+
+    s32 value = 0;
+    const char* num = open + 1;
+
+    if(*open != '(' || !isdigit((u8)*num))
+        return 0;
+
+    while(num < end && isdigit((u8)*num))
+        value = value * 10 + (*num++ - '0');
+
+    return num < end && *num == ':' ? value : 0;
+}
+
+#endif
+
+#if defined(TIC_TS)
+
+static const char* const TsKeywords[] =
+    {
+        "abstract", "any", "as", "asserts", "async", "await", "boolean", "break",
+        "case", "catch", "class", "const", "continue", "debugger", "declare",
+        "default", "delete", "do", "else", "enum", "export", "extends", "false",
+        "finally", "for", "function", "if", "implements", "import", "in", "infer",
+        "instanceof", "interface", "is", "keyof", "let", "never", "new", "null",
+        "number", "of", "package", "private", "protected", "public", "readonly",
+        "return", "satisfies", "static", "string", "super", "switch", "this",
+        "throw", "true", "try", "type", "typeof", "undefined", "unknown", "var",
+        "void", "while", "with", "yield"};
+
+static const u8 DemoRom[] =
+    {
+#include "../build/assets/tsdemo.tic.dat"
+};
+
+static const u8 MarkRom[] =
+    {
+#include "../build/assets/tsmark.tic.dat"
+};
+
+#define JS_SCRIPT       Ts
+#define JS_SCRIPT_ID    24
+#define JS_SCRIPT_NAME  "ts"
+#define JS_EXTENSION    ".ts"
+#define JS_INIT         initTypescript
+#define JS_EVAL         evalTypescript
+#define JS_ERROR_LINE   tsErrorLine
+#define JS_KEYWORDS     TsKeywords
+#define JS_MARK_NAME    "tsmark.tic"
+#define JS_RUNTIME_NAME TIC_RUNTIME_VERSION_TS
+
+#else
+
 static const u8 DemoRom[] =
     {
 #include "../build/assets/jsdemo.tic.dat"
@@ -1806,14 +1954,27 @@ static const u8 MarkRom[] =
 #include "../build/assets/jsmark.tic.dat"
 };
 
-TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
+#define JS_SCRIPT       Js
+#define JS_SCRIPT_ID    12
+#define JS_SCRIPT_NAME  "js"
+#define JS_EXTENSION    ".js"
+#define JS_INIT         initJavascript
+#define JS_EVAL         evalJs
+#define JS_ERROR_LINE   jsErrorLine
+#define JS_KEYWORDS     JsKeywords
+#define JS_MARK_NAME    "jsmark.tic"
+#define JS_RUNTIME_NAME TIC_RUNTIME_VERSION_JS
+
+#endif
+
+TIC_EXPORT const tic_script EXPORT_SCRIPT(JS_SCRIPT) =
     {
-        .id = 12,
-        .name = "js",
-        .fileExtension = ".js",
+        .id = JS_SCRIPT_ID,
+        .name = JS_SCRIPT_NAME,
+        .fileExtension = JS_EXTENSION,
         .projectComment = "//",
         {
-            .init = initJavascript,
+            .init = JS_INIT,
             .close = closeJavascript,
             .tick = callJavascriptTick,
             .boot = callJavascriptBoot,
@@ -1826,8 +1987,8 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
         },
 
         .getOutline = getJsOutline,
-        .eval = evalJs,
-        .errorLine = jsErrorLine,
+        .eval = JS_EVAL,
+        .errorLine = JS_ERROR_LINE,
 
         .blockCommentStart = "/*",
         .blockCommentEnd = "*/",
@@ -1838,16 +1999,16 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
         .singleComment = "//",
         .blockEnd = "}",
 
-        .keywords = JsKeywords,
-        .keywordsCount = COUNT_OF(JsKeywords),
+        .keywords = JS_KEYWORDS,
+        .keywordsCount = COUNT_OF(JS_KEYWORDS),
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
-        .mark = {MarkRom, sizeof MarkRom, "jsmark.tic"},
+        .mark = {MarkRom, sizeof MarkRom, JS_MARK_NAME},
 };
 
 #if !defined(TIC_RUNTIME_STATIC)
 
 #include "../../build/runtime_versions.h"
-TIC_EXPORT const char* SCRIPT_RUNTIME_VERSION = TIC_RUNTIME_VERSION_JS;
+TIC_EXPORT const char* SCRIPT_RUNTIME_VERSION = JS_RUNTIME_NAME;
 
 #endif

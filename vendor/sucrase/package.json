@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "description": "Builds ts2js.js, the TypeScript transpiler TIC-80 embeds (see README.md)",
+  "dependencies": {
+    "sucrase": "3.35.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -94,6 +94,10 @@ if(BUILD_STATIC)
         target_link_libraries(tic80core PRIVATE js)
     endif()
 
+    if(BUILD_WITH_TS)
+        target_link_libraries(tic80core PRIVATE ts)
+    endif()
+
     if(BUILD_WITH_SCHEME)
         target_link_libraries(tic80core PRIVATE scheme)
     endif()
