@@ -217,6 +217,18 @@ if(BUILD_TESTS)
         tic80_add_test(project-test)
     endif()
 
+    # The cart as a tree of text files, the shape git keeps it in: the module
+    # and the core, with Lua for the main file's comment.
+    if(BUILD_STATIC AND BUILD_WITH_LUA)
+        add_executable(cartree-test
+            ${CMAKE_SOURCE_DIR}/tests/cartree.c
+            ${CMAKE_SOURCE_DIR}/src/studio/cartree.c
+        )
+        target_link_libraries(cartree-test PRIVATE tic80core)
+        target_include_directories(cartree-test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        tic80_add_test(cartree-test)
+    endif()
+
     # The editor history is a byte buffer and the deltas between its commits:
     # the standard library is all it needs.
     add_executable(history-test
