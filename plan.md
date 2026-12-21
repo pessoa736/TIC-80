@@ -475,6 +475,4 @@ Decididas em 20 de dezembro:
 - **O fork terá um app OAuth no GitHub** (21/12), para o login com código. Quem registra é você, na sua conta, com o *device flow* ligado. Até lá, o login é por token.
 - **A correção do `require` fica só no fork** (21/12).
 
-Ainda aberta:
-
-1. **C como linguagem: interpretado dentro do TIC-80 ou compilado pelo `clang` do PC?** Ver a etapa 14 do [ROADMAP](ROADMAP.md).
+- **C entra compilado pelo `clang` do PC para WASM** (21/12), pelo mesmo caminho do Rust. Medido, é 2 a 4 vezes mais rápido que o Lua; a PicoC, interpretada, ficou uns 35 vezes mais lenta. Os números estão na etapa 14 do [ROADMAP](ROADMAP.md).

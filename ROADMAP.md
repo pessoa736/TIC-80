@@ -22,7 +22,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [11. io e os do fantasy computer](#11-io-e-os-só-do-fantasy-computer-fork) | Pronto no `fork` (Lua) | Não |
 | [12. Rhai](#12-rhai-fork) | Protótipo rodou | Pouco provável |
 | [13. Help](#13-help) | Em cada etapa e no fim | – |
-| [14. C](#14-c-fork) | Escolhendo o caminho | Não |
+| [14. C](#14-c-fork) | Caminho escolhido: compilado pelo `clang` | Não |
 
 "Protótipo rodou" quer dizer que a parte arriscada funcionou em teste, num código que ainda não foi publicado.
 
@@ -314,7 +314,8 @@ Medido em 21 de dezembro, neste PC, com os mesmos dois testes em cada linguagem 
 
 Na PicoC, passar uma vez por todos os pixels da tela leva 27 ms, mais que um quadro inteiro (16,7 ms). Ela também travou num `fib` escrito com `?:`.
 
-- [ ] Escolher o caminho
+- [x] Escolher o caminho (21/12): **compilado pelo `clang` do PC**, junto com o Rust da etapa 7
+- [ ] Chamar o `clang --target=wasm32` e o `wasm-ld` sem shell, só se a fonte mudou, com a saída no console
 - [ ] `-- script: c` e a API num `tic80.h`
 - [ ] Erro com a linha certa do cart
 - [ ] Help: `script: c`
@@ -329,11 +330,11 @@ Na PicoC, passar uma vez por todos os pixels da tela leva 27 ms, mais que um qua
 | Registrar o app OAuth do fork no GitHub? | Sim (21/12): você registra na sua conta, com o *device flow* ligado, e o *Client ID* entra no fork. Até lá, o login é por token |
 | A correção do `require` que não lê o disco vai para o oficial? | Não (21/12): fica só no fork |
 
+| C como linguagem: interpretado ou compilado? | Compilado pelo `clang` do PC (21/12): 2 a 4 vezes mais rápido que o Lua, contra uns 35 vezes mais lento na PicoC |
+
 ## Decisões em aberto
 
-| Decisão | Opções |
-| --- | --- |
-| C como linguagem: interpretado dentro do TIC-80 ou compilado pelo `clang` do PC? | Ver a etapa 14 |
+Nenhuma por enquanto.
 
 ## Antes de abrir um PR no oficial
 
