@@ -299,8 +299,20 @@ Cada etapa já atualiza o `help` da sua parte. No fim, uma revisão no `main` co
 
 Pedido em 21 de dezembro. Há dois caminhos, e dá para ter os dois:
 
-- **Interpretado dentro do TIC-80**, com a [PicoC](https://github.com/jpoirier/picoc) (licença BSD de 3 cláusulas, cerca de 3.500 linhas de C). Roda em todo lugar, celular e web inclusive, sem instalar nada. Dela sai o que chega à máquina (arquivos do `stdio`, `system`). É um C quase completo e mais lento que o Lua (a medir); a PicoC não recebe commit desde 2022.
+- **Interpretado dentro do TIC-80**, com a [PicoC](https://github.com/jpoirier/picoc) (licença BSD de 3 cláusulas, cerca de 3.500 linhas de C). Roda em todo lugar, celular e web inclusive, sem instalar nada. Dela sai o que chega à máquina (arquivos do `stdio`, `system`). É um C quase completo e uns 35 vezes mais lento que o Lua; a PicoC não recebe commit desde 2022.
 - **Compilado pelo `clang` do PC para WASM**, como o Rust da etapa 7, e usando a mesma máquina: hash da fonte, compilador chamado sem shell, saída no console, chunk binário. É C de verdade e rápido, e o cart exportado roda em qualquer TIC-80. Só compila no PC com `clang` e `wasm-ld`; no celular, o cart roda o WASM que veio junto.
+
+Medido em 21 de dezembro, neste PC, com os mesmos dois testes em cada linguagem (o melhor de três):
+
+| | `fib(30)` recursivo | Tela inteira escrita 300 vezes | Contra o Lua 5.3 |
+| --- | --- | --- | --- |
+| C compilado, rodando no wasm3 do TIC-80 | 0,027 s | 0,053 s | 2 a 4 vezes mais rápido |
+| Lua 5.5 | 0,045 s | 0,173 s | 1,2 a 1,3 vez mais rápido |
+| Lua 5.3 | 0,060 s | 0,215 s | – |
+| JS (QuickJS) | 0,067 s | 0,362 s | 1,1 a 1,7 vez mais lento |
+| C na PicoC | 1,972 s | 8,039 s | 33 a 37 vezes mais lento |
+
+Na PicoC, passar uma vez por todos os pixels da tela leva 27 ms, mais que um quadro inteiro (16,7 ms). Ela também travou num `fib` escrito com `?:`.
 
 - [ ] Escolher o caminho
 - [ ] `-- script: c` e a API num `tic80.h`
