@@ -379,6 +379,37 @@ static void testFlatten(tic_mem* tic)
     puts("flatten ok");
 }
 
+// require reaches the cart's files and package.preload, nothing on the disk,
+// even with package.path pointed at a folder that has the module.
+static void testNoDisk(tic_mem* tic)
+{
+    FILE* file = fopen("multi-test-disk.lua", "wb");
+    assert(file);
+    fputs("return 'from the disk'\n", file);
+    fclose(file);
+
+    run(tic,
+        "-- script: lua\n"
+        "package.path = './?.lua'\n"
+        "trace(pcall(require, 'multi-test-disk'))\n"
+        "trace(package.loadlib)\n"
+        "package.preload.mine = function() return 'preloaded' end\n"
+        "trace(require 'mine')\n"
+        "function TIC() end\n");
+    expect("false\nnil\npreloaded\n");
+
+    run(tic,
+        "-- lua: 5.5\n"
+        "package.path = './?.lua'\n"
+        "trace(pcall(require, 'multi-test-disk'))\n"
+        "function TIC() end\n");
+    expect("false\n");
+
+    remove("multi-test-disk.lua");
+
+    puts("no disk ok");
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -406,6 +437,7 @@ int main(void)
     testErrorLines(tic);
     testBridgeErrors(tic);
     testFlatten(tic);
+    testNoDisk(tic);
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif

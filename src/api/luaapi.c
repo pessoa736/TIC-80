@@ -1959,6 +1959,29 @@ void luaapi_open(lua_State* lua)
         luaL_requiref(lua, lib->name, lib->func, 1);
         lua_pop(lua, 1);
     }
+
+    // This fork's carts reach nothing of the real machine: require finds
+    // package.preload and the cart's own files, never a .lua or a native
+    // library in the folders of package.path and package.cpath, which run
+    // whatever is on the disk; loadlib goes too.
+    lua_getglobal(lua, LUA_LOADLIBNAME);
+
+    lua_getfield(lua, -1, "searchers");
+    for(lua_Integer i = luaL_len(lua, -1); i > 1; i--)
+    {
+        lua_pushnil(lua);
+        lua_rawseti(lua, -2, i);
+    }
+    lua_pop(lua, 1);
+
+    lua_pushliteral(lua, "");
+    lua_setfield(lua, -2, "path");
+    lua_pushliteral(lua, "");
+    lua_setfield(lua, -2, "cpath");
+    lua_pushnil(lua);
+    lua_setfield(lua, -2, "loadlib");
+
+    lua_pop(lua, 1);
 }
 
 void luaapi_init(tic_core* core)
