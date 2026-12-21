@@ -10,14 +10,15 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | --- | --- | --- |
 | [1. Fork em dia](#1-fork-em-dia) | Feito | – |
 | [2. Linguagem perdida ao salvar](#2-linguagem-perdida-ao-salvar-fixlang-chunk) | Falta abrir o PR | Sim |
-| [3. Lua 5.5](#3-lua-55-featlua55) | Pronto no `fork` | Possível |
-| [4. TypeScript](#4-typescript-feattypescript) | Pronto no `fork` | Possível, com issue antes |
-| [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | `require` e ponte prontos no `fork`; falta o export | Não |
-| [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Formato testado, tela desenhada | Não |
+| [3. Lua 5.5](#3-lua-55-fork) | Pronto no `fork` | Possível |
+| [4. TypeScript](#4-typescript-fork) | Pronto no `fork` | Possível, com issue antes |
+| [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | Pronto no `fork` | Não |
+| [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore pronto; falta a libgit2 | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
 | [8. vVPU](#8-vvpu-fork) | Protótipo rodou | Pouco provável |
 | [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | A começar | Não |
 | [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | A começar | Não |
+| [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
 | [11. os e io](#11-os-e-io-direto-no-main) | A portar | Não |
 | [12. Rhai](#12-rhai-fork) | Protótipo rodou | Pouco provável |
 | [13. Help](#13-help) | Em cada etapa e no fim | – |
@@ -218,6 +219,31 @@ Só neste fork: o oficial [recusou limite de CPU](https://github.com/nesbox/TIC-
 - [ ] Help: as teclas das abas
 
 **Pronto quando** dá para editar um cart de três arquivos sem ver as linhas `@@@`.
+
+### 10b. Sugestões, tipos e checagem no editor (`fork`)
+
+Para todas as linguagens. **Desempenho vem primeiro**: nada disso pode travar a digitação nem o Ctrl+R.
+
+A caixa de sugestões:
+
+- [ ] Abre enquanto se digita e sugere funções da API (com os parâmetros), variáveis e funções do cart, o que vem dos arquivos do `require` e as palavras-chave da linguagem
+- [ ] Pequena: poucas linhas, logo abaixo do cursor, sem cobrir a linha que se está escrevendo; Tab ou Enter aceita, Esc fecha
+- [ ] A lista sai de um índice do cart refeito em segundo plano, só das linhas que mudaram
+
+Os tipos:
+
+- [ ] Nomes de tipo (`number`, `string`, interfaces, classes, enums) na cor 11 da paleta, o ciano claro, como uma cor nova do tema do editor
+- [ ] Tipo escrito na variável (TypeScript) ou em comentário: `---@type number` e `---@class` no Lua, como o LuaLS lê, e `/** @type {number} */` no JS
+
+A checagem:
+
+- [ ] TypeScript conferido por inteiro, com o compilador do TypeScript rodando numa thread própria, depois de uma pausa na digitação, e mostrando os erros na margem do editor
+- [ ] Nível de cada alerta por metadata, como num eslint: `-- check: unused=warn, implicit-any=off, strict=error` no cabeçalho
+- [ ] Ligar a um language server quando houver um instalado no PC, começando pelo LuaLS no Lua: o TIC-80 abre o programa e passa os arquivos do cart como documentos em memória
+- [ ] No celular, sem language server, a caixa e as cores continuam; a checagem completa do TypeScript fica desligada por padrão, ligável nas opções
+- [ ] Medir: quanto tempo leva a checagem de um cart de 64 KB no PC e no celular, e quanta memória ela usa
+
+**Pronto quando** um erro de tipo aparece na margem sem travar a digitação, e a caixa sugere uma função de outro arquivo.
 
 ### 11. `os` e `io` (direto no `main`)
 
