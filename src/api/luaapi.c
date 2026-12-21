@@ -2258,7 +2258,7 @@ bool luaapi_call(tic_mem* tic, const char* func, const tic_value* args, s32 argc
 }
 
 // A function of a file in another language: upvalues core, file and name.
-static s32 lua_foreign_call(lua_State* lua)
+static int lua_foreign_call(lua_State* lua)
 {
     tic_core* core = getLuaCore(lua);
     const tic_cart_file* file = lua_touserdata(lua, lua_upvalueindex(2));
@@ -2290,7 +2290,7 @@ static s32 lua_foreign_call(lua_State* lua)
     return 1;
 }
 
-static s32 lua_foreign_index(lua_State* lua)
+static int lua_foreign_index(lua_State* lua)
 {
     if(lua_type(lua, 2) != LUA_TSTRING)
         return 0;
@@ -2311,7 +2311,7 @@ static s32 lua_foreign_index(lua_State* lua)
 // require looks at the cart's files first, then does what it always did. A
 // file in this VM's language is a module of this VM; any other one answers
 // through a proxy, whose functions call into its own VM.
-static s32 lua_require_file(lua_State* lua)
+static int lua_require_file(lua_State* lua)
 {
     tic_core* core = getLuaCore(lua);
     const char* name = luaL_checkstring(lua, 1);

@@ -1581,7 +1581,7 @@ static bool callJavascript(tic_mem* tic, const char* name, const tic_value* args
 
 // A function of a file in another language: data holds the file's name, the
 // call (name, ...args).
-static JSValue js_foreign_call(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv, s32 magic, JSValueConst* data)
+static JSValue js_foreign_call(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic, JSValueConst* data)
 {
     (void)this_val;
     (void)magic;
@@ -1631,7 +1631,7 @@ static const char ProxyMaker[] =
 // context, run once with module, exports and require; a file in another
 // language answers through a proxy, whose functions call into its own VM.
 // data holds the proxy maker and the cache of what require gave.
-static JSValue js_require(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv, s32 magic, JSValueConst* data)
+static JSValue js_require(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic, JSValueConst* data)
 {
     (void)this_val;
     (void)magic;
