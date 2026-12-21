@@ -113,9 +113,11 @@ static void testRoundTrip(void)
     assert(text("assets/tiles1.txt") && !text("assets/sprites.txt") && !text("assets/music.txt"));
     assert(text("assets/lang.txt"));
 
-    // a row on a line of its own, a blank line after it
-    assert(strncmp(text("assets/map.txt"), "005:", 4) == 0);
-    assert(strstr(text("assets/tiles.txt"), "\n\n"));
+    // every row on a line of its own, an empty one without data, a blank
+    // line after each
+    assert(strncmp(text("assets/map.txt"), "000:\n\n001:\n\n", 12) == 0);
+    assert(strstr(text("assets/map.txt"), "\n\n005:70"));
+    assert(strstr(text("assets/tiles.txt"), "\n\n255:\n\n"));
 
     char error[TIC_TREE_PATH];
     assert(load(&back, error));

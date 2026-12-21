@@ -229,6 +229,19 @@ if(BUILD_TESTS)
         tic80_add_test(cartree-test)
     endif()
 
+    # The cart's git repository, on local paths: commit, clone, push, pull,
+    # merge and a conflict, with libgit2.
+    if(BUILD_STATIC AND BUILD_WITH_LUA AND BUILD_GIT)
+        add_executable(git-test
+            ${CMAKE_SOURCE_DIR}/tests/git.c
+            ${CMAKE_SOURCE_DIR}/src/studio/git.c
+            ${CMAKE_SOURCE_DIR}/src/studio/cartree.c
+        )
+        target_link_libraries(git-test PRIVATE tic80core git)
+        target_include_directories(git-test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        tic80_add_test(git-test)
+    endif()
+
     # The editor history is a byte buffer and the deltas between its commits:
     # the standard library is all it needs.
     add_executable(history-test

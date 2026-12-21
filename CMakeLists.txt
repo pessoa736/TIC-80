@@ -222,6 +222,7 @@ include(cmake/core.cmake)
 include(cmake/wave.cmake)
 include(cmake/argparse.cmake)
 include(cmake/naett.cmake)
+include(cmake/git.cmake)
 include(cmake/studio.cmake)
 
 # After the core and the languages: the tests link what those came out as.

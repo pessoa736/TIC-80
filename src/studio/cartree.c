@@ -109,8 +109,17 @@ bool tic_cart_tree_save(const tic_cartridge* cart, const tic_script* main, tic_t
     for(s32 i = 0; i < count; i++)
         put(data, pieces[i].name, pieces[i].start, (s32)(pieces[i].end - pieces[i].start));
 
-    // the longest part: a row of hex, its index and a blank line, per row
-    char* text = malloc(TIC80_HEIGHT * (sizeof(tic_screen) / TIC80_HEIGHT * 2 + sizeof "000:\n\n") + 1);
+    // room for the longest part: a row of hex, its index and a blank line,
+    // per row
+    size_t longest = 0;
+
+    FOR(const struct Section*, section, Sections)
+    {
+        const size_t size = (size_t)section->count * (section->size * 2 + sizeof "000:\n\n");
+        longest = size > longest ? size : longest;
+    }
+
+    char* text = malloc(longest + 1);
 
     if(!text)
         return false;
@@ -129,12 +138,17 @@ bool tic_cart_tree_save(const tic_cartridge* cart, const tic_script* main, tic_t
             {
                 const u8* row = rows + section->size * r;
 
-                if(tic_tool_empty(row, section->size))
-                    continue;
-
+                // every row has its line, an empty one without data: a row
+                // filled in two places then changes two different lines
+                // instead of adding two at the same spot
                 ptr += sprintf(ptr, "%03d:", r);
-                tic_tool_buf2str(row, section->size, ptr, section->flip);
-                ptr += strlen(ptr);
+
+                if(!tic_tool_empty(row, section->size))
+                {
+                    tic_tool_buf2str(row, section->size, ptr, section->flip);
+                    ptr += strlen(ptr);
+                }
+
                 ptr += sprintf(ptr, "\n\n");
             }
 

@@ -112,6 +112,11 @@ if(USE_NAETT)
     target_link_libraries(tic80studio PRIVATE naett)
 endif()
 
+if(BUILD_GIT)
+    target_sources(tic80studio PRIVATE ${TIC80LIB_DIR}/studio/git.c)
+    target_link_libraries(tic80studio PRIVATE git)
+endif()
+
 if(BUILD_PRO)
     target_compile_definitions(tic80studio PRIVATE TIC80_PRO)
 endif()

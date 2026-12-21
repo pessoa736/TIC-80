@@ -31,10 +31,11 @@
 //
 //   main.lua            the main file (its language's extension)
 //   enemy.lua           each "@@@ file:" of the cart, under its own name
-//   assets/tiles.txt    one line per non-empty row, "000:<hex>", with a blank
-//   assets/map1.txt     line between rows, so changes to neighbouring rows
-//   ...                 in two places merge without a conflict; bank N > 0
-//                       adds N to the name
+//   assets/tiles.txt    for each part with data, one line per row, "000:<hex>"
+//   assets/map1.txt     or "000:" when the row is empty, with a blank line
+//   ...                 between rows, so changes to neighbouring rows in two
+//                       places merge without a conflict; bank N > 0 adds N
+//                       to the name
 
 enum
 {
