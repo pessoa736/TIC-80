@@ -7,8 +7,8 @@ Cópia do plano feito no Claude. O [ROADMAP.md](ROADMAP.md) tem as mesmas etapas
 A patch vira nove branches, e as partes mais arriscadas já rodaram num protótipo em cima do TIC-80 oficial atual (1.5-dev).
 
 - **O que entra:** vários scripts num cart, TypeScript, Rust, Rhai, vVPU, Lua 5.5, projeto num repo git, clock de console antigo e o conserto de um bug do oficial.
-- **O que tem chance no oficial:** `fix/lang-chunk`, `feat/lua55` e `feat/typescript`. Arquivos dentro do cart, limite de CPU e compilador embutido o autor já recusou, então essas partes ficam só no seu fork.
-- **Próximo passo:** abrir o PR do `fix/lang-chunk` e começar o `feat/lua55`. O `main` do fork já é igual ao oficial.
+- **O que tem chance no oficial:** o `fix/lang-chunk`, e o Lua 5.5 e o TypeScript, que estão no `fork` e podem ganhar branch próprio para PR. Arquivos dentro do cart, limite de CPU e compilador embutido o autor já recusou, então essas partes ficam só no seu fork.
+- **Próximo passo:** abrir o PR do `fix/lang-chunk`. Lua 5.5, TypeScript e o motor de vários scripts já estão no `fork`.
 
 Os tempos deste documento saíram de uma máquina de teste com 2 núcleos. No seu PC os números mudam, mas a proporção entre as linguagens deve ficar parecida.
 
@@ -33,13 +33,13 @@ O GitHub aceita [um fork por conta](https://lists.boost.org/archives/list/boost@
 
 ## Branches
 
-O que pode virar PR no oficial (`fix/lang-chunk`, `feat/lua55` e `feat/typescript`) fica cada um no seu branch, saindo do `main` do oficial. Todo o resto, que não deve entrar lá, fica junto num branch só, o `fork`, que também recebe os três por merge.
+Tudo o que o fork acrescenta fica num branch só, o `fork`. Só as correções para o oficial (`fix/...`, hoje o `fix/lang-chunk`) têm branch próprio, saindo do `main` do oficial. Lua 5.5 e TypeScript, que também poderiam virar PR, já estão no `fork`; o branch de cada um pode ser recriado a partir do commit dele quando for a hora.
 
 | Branch | Entrega | Tamanho | PR no oficial |
 | --- | --- | --- | --- |
 | `fix/lang-chunk` | Conserta um bug: ao salvar, o cart perde a linguagem gravada fora do comentário script: | 1 linha + teste | Sim, e é o melhor primeiro PR |
-| `feat/lua55` | Lua 5.5 escolhido pela linha `-- lua: 5.5`; sem ela, o cart fica no 5.3 | Pequeno | Possível: o autor [deixou essa porta aberta](https://github.com/nesbox/TIC-80/issues/1126) |
-| `feat/typescript` | Linguagem `ts` | Pequeno | Possível, abrindo uma issue antes. Em 2017 ele [recusou pelo peso](https://github.com/nesbox/TIC-80/issues/290) do compilador inteiro, e o Sucrase é leve |
+| `fork` | Lua 5.5 escolhido pela linha `-- lua: 5.5`; sem ela, o cart fica no 5.3 | Pequeno | Possível: o autor [deixou essa porta aberta](https://github.com/nesbox/TIC-80/issues/1126) |
+| `fork` | Linguagem `ts` | Pequeno | Possível, abrindo uma issue antes. Em 2017 ele [recusou pelo peso](https://github.com/nesbox/TIC-80/issues/290) do compilador inteiro, e o Sucrase é leve |
 | `fork` | Vários arquivos e linguagens num cart | Grande | Não: [recusado em 6 de dezembro](https://github.com/nesbox/TIC-80/issues/569) |
 | `fork` | Projeto em pasta e tela de git no editor, no PC e no celular | Grande | Não: para projeto em vários arquivos, ele [indica ferramentas externas](https://github.com/nesbox/TIC-80/issues/2639) |
 | `fork` | `script: rust` com compilação no Ctrl+R | Médio | Baixa: ele prefere [cart com o WASM pronto](https://github.com/nesbox/TIC-80/issues/1849) |
@@ -386,16 +386,16 @@ A ordem começa pelo que é pequeno e já está provado, e deixa o Rhai por últ
 
 1. **Arrumar o fork.** Feito em 20 de dezembro: um clone limpo compila e passa nos 48 testes do oficial, e o repositório foi renomeado para `TIC-80`.
 2. **`fix/lang-chunk`.** O branch já está no fork e passou nos testes. Falta abrir o PR, que serve para conhecer o processo com uma mudança de uma linha.
-3. **`feat/lua55`.** Pronto quando um cart com `-- lua: 5.5` roda no 5.5 e um sem a linha continua no 5.3.
-4. **`feat/typescript`.** Pronto quando o cart roda e o VS Code completa a API com o `tic80.d.ts`.
-5. **`feat/multi-script`, só o motor.** `require` funcionando, sem abas. O código inteiro continua numa tela só, navegando por bookmark.
-6. **`feat/git`.** Primeiro salvar e abrir a pasta, depois a libgit2, depois a tela. Pronto quando um PC e um celular mudam partes diferentes do mesmo jogo e o PULL junta tudo.
-7. **`feat/rust`.** Compilar e rodar já está provado; falta ligar o Ctrl+R. Pronto quando o erro do `rustc` aparece no console.
-8. **`feat/vvpu`.** Primeiro o núcleo em C com a RAM própria, depois Lua, JS, TypeScript e Rust.
-9. **`feat/clock`.** O contador do Lua e a lentidão. Os contadores das outras linguagens entram no seu `main` quando elas chegarem. Pronto quando um cart com `-- clock: 3.58` fica lento no mesmo ponto em Lua e em TypeScript.
-10. **`feat/multi-script`, a interface.** Abas no editor.
+3. **Lua 5.5.** Pronto quando um cart com `-- lua: 5.5` roda no 5.5 e um sem a linha continua no 5.3.
+4. **TypeScript.** Pronto quando o cart roda e o VS Code completa a API com o `tic80.d.ts`.
+5. **Vários scripts, só o motor.** `require` funcionando, sem abas. O código inteiro continua numa tela só, navegando por bookmark.
+6. **Git.** Primeiro salvar e abrir a pasta, depois a libgit2, depois a tela. Pronto quando um PC e um celular mudam partes diferentes do mesmo jogo e o PULL junta tudo.
+7. **Rust.** Compilar e rodar já está provado; falta ligar o Ctrl+R. Pronto quando o erro do `rustc` aparece no console.
+8. **vVPU.** Primeiro o núcleo em C com a RAM própria, depois Lua, JS, TypeScript e Rust.
+9. **Clock.** O contador do Lua e a lentidão. Os contadores das outras linguagens entram no `fork` quando elas chegarem. Pronto quando um cart com `-- clock: 3.58` fica lento no mesmo ponto em Lua e em TypeScript.
+10. **Vários scripts, a interface.** Abas no editor.
 11. **`os` e `io`.** Portados do código antigo direto no seu `main`, desligados até você liberar o projeto no aparelho. O LuaRocks fica de fora.
-12. **`feat/rhai`.** Com o contador do clock.
+12. **Rhai.** Com o contador do clock.
 13. **Help.** Cada branch já atualiza o `help` da sua parte: `spec`, `ram`, `api`, `commands`, `keys` e `license`. No fim, uma revisão no `main` confere o `help` inteiro com tudo junto.
 
 A mesma ordem, com a lista de tarefas de cada etapa para ir marcando, está no [ROADMAP.md](ROADMAP.md).

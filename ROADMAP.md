@@ -10,8 +10,8 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | --- | --- | --- |
 | [1. Fork em dia](#1-fork-em-dia) | Feito | – |
 | [2. Linguagem perdida ao salvar](#2-linguagem-perdida-ao-salvar-fixlang-chunk) | Falta abrir o PR | Sim |
-| [3. Lua 5.5](#3-lua-55-featlua55) | Pronto no branch, falta abrir o PR | Possível |
-| [4. TypeScript](#4-typescript-feattypescript) | Pronto no branch, falta a issue e o PR | Possível, com issue antes |
+| [3. Lua 5.5](#3-lua-55-featlua55) | Pronto no `fork` | Possível |
+| [4. TypeScript](#4-typescript-feattypescript) | Pronto no `fork` | Possível, com issue antes |
 | [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | `require` e ponte prontos no `fork`; falta o export | Não |
 | [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Formato testado, tela desenhada | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
@@ -26,22 +26,23 @@ Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 
 ## Branches
 
-Dois tipos de branch:
+Ficam só quatro:
 
-- **Os que podem virar PR no oficial**: `fix/lang-chunk`, `feat/lua55` e `feat/typescript`. Cada um sai do `main` **do oficial** e leva só a sua mudança. Antes de abrir o PR, rebase em cima do oficial.
-- **O `fork`**: um branch só com tudo o que não deve entrar no oficial (vários scripts, git, Rust, vVPU, clock, Rhai, `os` e `io`). Ele recebe os três de cima por merge, então tem o fork inteiro.
-- Cada branch atualiza o `help` da sua parte.
-- O `main` fica igual ao oficial, para comparar e para começar branches novos de PR.
-- Os documentos ficam só no branch `doc`, que não troca PR com ninguém (ver o [README](README.md)).
+- **`fork`**: tudo o que este fork acrescenta, num branch só: Lua 5.5, TypeScript, vários scripts, git, Rust, vVPU, clock, Rhai, `os` e `io`.
+- **`fix/...`**: uma correção para o oficial, saindo do `main` **do oficial** e levando só ela. Hoje há o `fix/lang-chunk`. Depois de aberto o PR, ele também entra no `fork` por merge.
+- **`main`**: igual ao oficial, para comparar e para começar um `fix/` novo. Não dá para apagar enquanto for o branch padrão.
+- **`doc`**: os documentos, que não trocam PR com ninguém (ver o [README](README.md)).
+
+Cada feature atualiza o `help` da sua parte. Os antigos `feat/lua55` e `feat/typescript` já estão dentro do `fork`; se um dia for abrir PR deles, dá para recriá-los a partir dos commits `bee38e1` (Lua 5.5) e `229ee47` (TypeScript).
 
 Para ver o fork inteiro no GitHub, dá para trocar o branch padrão do repositório para `fork` em Settings → General → Default branch.
 
 ```sh
 git remote add oficial https://github.com/nesbox/TIC-80   # só na primeira vez
 git fetch oficial
-git switch --no-track -c feat/nome oficial/main           # começar um branch de PR
-git switch fork && git merge feat/nome                    # levar o branch de PR para o fork
+git switch --no-track -c fix/nome oficial/main            # começar uma correção para o oficial
 git rebase oficial/main                                   # antes do PR
+git switch fork && git merge fix/nome                     # levar a correção para o fork
 ```
 
 ## Etapas
@@ -62,7 +63,7 @@ O cart pode guardar a linguagem num chunk próprio, e o oficial perde esse chunk
 - [x] Testes, `clang-format` e `clang-tidy` passam
 - [ ] [Abrir o PR no oficial](https://github.com/nesbox/TIC-80/compare/main...pessoa736:fix/lang-chunk?expand=1)
 
-### 3. Lua 5.5 (`feat/lua55`)
+### 3. Lua 5.5 (`fork`)
 
 O Lua 5.5.1 entra ao lado do 5.3, escolhido por uma linha no cabeçalho. Sem a linha, o cart roda no 5.3, como no oficial.
 
@@ -77,11 +78,11 @@ O Lua 5.5.1 entra ao lado do 5.3, escolhido por uma linha no cabeçalho. Sem a l
 - [x] Demo, bunnymark e teste de conformidade
 - [x] Help: a linha `lua:`
 - [x] No `fork`: `new lua` cria cart com `-- lua: 5.5`
-- [ ] [Abrir o PR no oficial](https://github.com/nesbox/TIC-80/compare/main...pessoa736:feat/lua55?expand=1), citando a [#1126](https://github.com/nesbox/TIC-80/issues/1126)
+- [ ] PR no oficial, se quiser: recriar o branch a partir do commit `bee38e1` e citar a [#1126](https://github.com/nesbox/TIC-80/issues/1126)
 
 **Pronto quando** um cart com a linha roda no 5.5 e um sem ela continua no 5.3.
 
-### 4. TypeScript (`feat/typescript`)
+### 4. TypeScript (`fork`)
 
 O TypeScript vira JavaScript na hora de rodar, com o [Sucrase](https://github.com/alangpierce/sucrase) embutido (201 KB), e usa o QuickJS que o TIC-80 já tem.
 
