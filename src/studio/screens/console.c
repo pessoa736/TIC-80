@@ -1463,7 +1463,18 @@ static void onNewCommandConfirmed(Console* console, const void* data)
         {
             if(strcmp(param, ln->name) == 0)
             {
-                loadDemo(console, ln);
+                // This fork starts a Lua cart on Lua 5.5: its demo carries the
+                // "-- lua: 5.5" line, and deleting that line goes back to 5.3.
+                const tic_script* script = ln;
+
+                if(strcmp(ln->name, "lua") == 0)
+                {
+                    FOREACH_LANG(version)
+                    if(strcmp(version->name, "lua55") == 0)
+                        script = version;
+                }
+
+                loadDemo(console, script);
                 done = true;
             }
         }
