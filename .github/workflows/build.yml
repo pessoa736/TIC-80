@@ -1116,10 +1116,12 @@ jobs:
           # instead: the job still proves the code compiles, the APK cannot be
           # mistaken for a shipable one, and every other event — a push, the tag
           # call — signs exactly as before.
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.head.repo.fork }}" = "true" ]; then
+          # This fork has no release key: without the secrets, the APK is
+          # unsigned, as for a pull request from a fork.
+          if [ -z "$RELEASE_STORE_PASSWORD" ] || { [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.head.repo.fork }}" = "true" ]; }; then
               ./gradlew assembleRelease -PUNSIGNED=1
               cp app/build/outputs/apk/release/app-release-unsigned.apk tic80.apk
-              echo "fork pull request: no repository secrets, the APK is unsigned"
+              echo "no release key: the APK is unsigned"
           else
               : "${RELEASE_STORE_PASSWORD:?RELEASE_STORE_PASSWORD secret is not set}"
               : "${RELEASE_KEY_PASSWORD:?RELEASE_KEY_PASSWORD secret is not set}"
@@ -1199,9 +1201,17 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ github.event.pull_request.head.repo.fork }}" = "true" ]; then
               export UNSIGNED=1
               echo "fork pull request: no repository secrets, the APKs are unsigned"
-          else
-              : "${RELEASE_STORE_PASSWORD:?RELEASE_STORE_PASSWORD secret is not set}"
-              : "${RELEASE_KEY_PASSWORD:?RELEASE_KEY_PASSWORD secret is not set}"
+          elif [ -z "$RELEASE_STORE_PASSWORD" ]; then
+              # This fork has no release key of its own yet: a key made for
+              # this run signs the APKs, so they install, but each build has a
+              # different one and an update needs the old one uninstalled.
+              export RELEASE_STORE_FILE="$RUNNER_TEMP/fork.keystore" RELEASE_KEY_ALIAS=fork
+              export RELEASE_STORE_PASSWORD=$(openssl rand -hex 16)
+              export RELEASE_KEY_PASSWORD=$RELEASE_STORE_PASSWORD
+              keytool -genkeypair -keystore "$RELEASE_STORE_FILE" -alias fork -keyalg RSA -keysize 2048 \
+                  -validity 10000 -storepass "$RELEASE_STORE_PASSWORD" -keypass "$RELEASE_KEY_PASSWORD" \
+                  -dname "CN=TIC-80 fork, O=pessoa736" -noprompt
+              echo "no release key: the APKs are signed with a key made for this build"
           fi
 
           common=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake"
@@ -1213,11 +1223,11 @@ jobs:
 
           cmake -S . -B build-android -G Ninja "${common[@]}"
           cmake --build build-android --parallel
-          build/android-sokol/apk.sh build-android/bin/libtic80.so build/android-sokol/tic80.apk
+          build/android-sokol/apk.sh build-android/bin/libtic80.so build/android-sokol/tic80.apk com.nesbox.tic.fork
 
           cmake -S . -B build-android-surf -G Ninja "${common[@]}" -DBUILD_EDITORS=OFF -DBUILD_SURF=ON
           cmake --build build-android-surf --parallel
-          build/android-sokol/apk.sh build-android-surf/bin/libtic80.so build/android-sokol/tic80-surf.apk com.nesbox.tic.surf
+          build/android-sokol/apk.sh build-android-surf/bin/libtic80.so build/android-sokol/tic80-surf.apk com.nesbox.tic.fork.surf
 
       - name: Check what each APK carries
         run: |
@@ -1258,8 +1268,8 @@ jobs:
               exit 1
             }
             case "$apk" in
-              tic80) authority=com.nesbox.tic.documents ;;
-              tic80-surf) authority=com.nesbox.tic.surf.documents ;;
+              tic80) authority=com.nesbox.tic.fork.documents ;;
+              tic80-surf) authority=com.nesbox.tic.fork.surf.documents ;;
             esac
             echo "$manifest" | grep -q "TICDocumentsProvider" || {
               echo "$apk's manifest has no documents provider" >&2
@@ -1276,11 +1286,11 @@ jobs:
             "$TOOLS/aapt2" dump badging "build/android-sokol/$apk.apk" | grep "^package:"
           done
 
-          "$TOOLS/aapt2" dump badging build/android-sokol/tic80.apk | grep -q "package: name='com.nesbox.tic'" || {
+          "$TOOLS/aapt2" dump badging build/android-sokol/tic80.apk | grep -q "package: name='com.nesbox.tic.fork'" || {
             echo "the editors APK has the wrong package id" >&2
             exit 1
           }
-          "$TOOLS/aapt2" dump badging build/android-sokol/tic80-surf.apk | grep -q "package: name='com.nesbox.tic.surf'" || {
+          "$TOOLS/aapt2" dump badging build/android-sokol/tic80-surf.apk | grep -q "package: name='com.nesbox.tic.fork.surf'" || {
             echo "the browser-only APK has the wrong package id" >&2
             exit 1
           }
