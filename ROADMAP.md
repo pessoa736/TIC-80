@@ -2,7 +2,7 @@
 
 O que este fork acrescenta ao [TIC-80 oficial](https://github.com/nesbox/TIC-80), em que ordem, e o que falta em cada etapa. Ao terminar uma tarefa, marque a caixa aqui. Os motivos e as medidas de cada escolha estão no [plano](plan.md).
 
-Revisado em 20 de dezembro de 2026. O `main` parte do commit `3f80fb39` do oficial (1.5-dev).
+Revisado em 20 de dezembro de 2026. O `main` está no commit `3f80fb39` do oficial (1.5-dev); o que este fork acrescenta fica no branch `fork`.
 
 ## Situação
 
@@ -10,33 +10,37 @@ Revisado em 20 de dezembro de 2026. O `main` parte do commit `3f80fb39` do ofici
 | --- | --- | --- |
 | [1. Fork em dia](#1-fork-em-dia) | Feito | – |
 | [2. Linguagem perdida ao salvar](#2-linguagem-perdida-ao-salvar-fixlang-chunk) | Falta abrir o PR | Sim |
-| [3. Lua 5.5](#3-lua-55-featlua55) | Protótipo rodou | Possível |
+| [3. Lua 5.5](#3-lua-55-featlua55) | Pronto no branch, falta abrir o PR | Possível |
 | [4. TypeScript](#4-typescript-feattypescript) | Protótipo rodou | Possível, com issue antes |
-| [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-featmulti-script) | Protótipo rodou | Não |
-| [6. Projeto num repo git](#6-projeto-num-repo-git-featgit) | Formato testado, tela desenhada | Não |
-| [7. Rust](#7-rust-featrust) | Protótipo rodou | Pouco provável |
-| [8. vVPU](#8-vvpu-featvvpu) | Protótipo rodou | Pouco provável |
-| [9. Clock de console antigo](#9-clock-de-console-antigo-featclock) | A começar | Não |
-| [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-featmulti-script) | A começar | Não |
+| [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | `require` e ponte prontos no `fork`; falta o export | Não |
+| [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Formato testado, tela desenhada | Não |
+| [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
+| [8. vVPU](#8-vvpu-fork) | Protótipo rodou | Pouco provável |
+| [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | A começar | Não |
+| [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | A começar | Não |
 | [11. os e io](#11-os-e-io-direto-no-main) | A portar | Não |
-| [12. Rhai](#12-rhai-featrhai) | Protótipo rodou | Pouco provável |
+| [12. Rhai](#12-rhai-fork) | Protótipo rodou | Pouco provável |
 | [13. Help](#13-help) | Em cada etapa e no fim | – |
 
-"Protótipo rodou" quer dizer que a parte arriscada funcionou em teste. O código dos protótipos ainda não foi publicado.
+"Protótipo rodou" quer dizer que a parte arriscada funcionou em teste, num código que ainda não foi publicado.
 
 ## Branches
 
-- Cada branch sai do `main` **do oficial**, não do `main` deste fork. Assim o PR leva só aquela mudança.
-- Tudo se junta no `main` deste fork por merge.
-- Um branch não depende de outro. O que liga dois deles vai em commit no `main`.
-- Antes de abrir um PR, rebase em cima do oficial.
+Dois tipos de branch:
+
+- **Os que podem virar PR no oficial**: `fix/lang-chunk`, `feat/lua55` e `feat/typescript`. Cada um sai do `main` **do oficial** e leva só a sua mudança. Antes de abrir o PR, rebase em cima do oficial.
+- **O `fork`**: um branch só com tudo o que não deve entrar no oficial (vários scripts, git, Rust, vVPU, clock, Rhai, `os` e `io`). Ele recebe os três de cima por merge, então tem o fork inteiro.
 - Cada branch atualiza o `help` da sua parte.
+- O `main` fica igual ao oficial, para comparar e para começar branches novos de PR.
 - Os documentos ficam só no branch `doc`, que não troca PR com ninguém (ver o [README](README.md)).
+
+Para ver o fork inteiro no GitHub, dá para trocar o branch padrão do repositório para `fork` em Settings → General → Default branch.
 
 ```sh
 git remote add oficial https://github.com/nesbox/TIC-80   # só na primeira vez
 git fetch oficial
-git switch --no-track -c feat/nome oficial/main           # começar um branch
+git switch --no-track -c feat/nome oficial/main           # começar um branch de PR
+git switch fork && git merge feat/nome                    # levar o branch de PR para o fork
 git rebase oficial/main                                   # antes do PR
 ```
 
@@ -48,7 +52,7 @@ git rebase oficial/main                                   # antes do PR
 - [x] `main` trazido para o commit atual do oficial
 - [x] Um clone limpo compila e passa nos 48 testes
 - [x] Repositório renomeado para `TIC-80`
-- [ ] Conferir no próximo CI se 3DS e Switch passaram com o nome novo
+- [x] 3DS e Switch passaram no CI com o nome novo (o Android do fork falha por não ter as senhas de assinatura, que são segredos do oficial)
 
 ### 2. Linguagem perdida ao salvar (`fix/lang-chunk`)
 
@@ -67,12 +71,13 @@ O Lua 5.5.1 entra ao lado do 5.3, escolhido por uma linha no cabeçalho. Sem a l
 -- lua: 5.5
 ```
 
-- [ ] Lua 5.5.1 e o binding num arquivo só (`onelua.c`), com símbolos `static` para não bater com o 5.3
-- [ ] `src/api/lua55.c`, `cmake/lua55.cmake` e registro em `src/script.c`
-- [ ] Ler a linha `lua:`; um valor desconhecido dá erro no console
-- [ ] Demo, bunnymark e teste de conformidade
-- [ ] Help: a linha `lua:`
-- [ ] No `main` deste fork: cart novo nasce com `-- lua: 5.5`
+- [x] Lua 5.5.1 e o binding num arquivo só (`onelua.c`), com símbolos `static` para não bater com o 5.3
+- [x] `src/api/lua55.c`, `cmake/lua55.cmake` e registro em `src/script.c`
+- [x] Ler a linha `lua:`; um valor desconhecido dá erro no console
+- [x] Demo, bunnymark e teste de conformidade
+- [x] Help: a linha `lua:`
+- [x] No `fork`: `new lua` cria cart com `-- lua: 5.5`
+- [ ] [Abrir o PR no oficial](https://github.com/nesbox/TIC-80/compare/main...pessoa736:feat/lua55?expand=1), citando a [#1126](https://github.com/nesbox/TIC-80/issues/1126)
 
 **Pronto quando** um cart com a linha roda no 5.5 e um sem ela continua no 5.3.
 
@@ -89,20 +94,21 @@ O TypeScript vira JavaScript na hora de rodar, com o [Sucrase](https://github.co
 
 **Pronto quando** o cart roda e o VS Code completa a API.
 
-### 5. Vários scripts num cart: motor (`feat/multi-script`)
+### 5. Vários scripts num cart: motor (`fork`)
 
-O código continua num texto só, dividido por linhas `-- @@@ file: nome.ext`. Cada linguagem ganha a sua VM, e todas dividem a mesma RAM.
+O código continua num texto só, dividido por linhas `-- @@@ file: nome.ext`. Um arquivo de outra linguagem roda numa VM só dele, aberta no primeiro `require`, e todas dividem a mesma RAM.
 
-- [ ] Separar os arquivos e rodar o principal
-- [ ] `require "nome"`: módulo normal na mesma linguagem, ponte entre linguagens diferentes
-- [ ] Erro com a linha certa do cart, em qualquer arquivo
+- [x] Separar os arquivos e rodar o principal
+- [x] `require "nome"`: módulo normal na mesma linguagem, ponte entre linguagens diferentes
+- [x] Erro com a linha certa do cart, em qualquer arquivo (Lua e JS)
+- [x] Lua 5.3, Lua 5.5 e JS chamam e são chamados; WASM, Fennel, MoonScript e YueScript são chamados
 - [ ] `export` que junta tudo num script só quando dá, para rodar no TIC-80 oficial
 - [ ] Players deste fork no GitHub Releases, para os carts que não dá para juntar
 - [ ] Help: `require` e a linha `@@@ file:`
 
 **Pronto quando** um cart com Lua e TypeScript roda usando `require`.
 
-### 6. Projeto num repo git (`feat/git`)
+### 6. Projeto num repo git (`fork`)
 
 O cart vira uma pasta de texto ligada a um repo git, com uma tela de git no editor, no PC e no celular. Serve qualquer servidor: GitHub, GitLab, Codeberg ou um próprio. A maquete da tela está no [plano](plan.md#a-tela-de-git).
 
@@ -152,7 +158,7 @@ O branch salva um script só. Vários arquivos entram no `main`, quando a etapa 
 
 **Pronto quando** um PC e um celular mudam partes diferentes do mesmo jogo e o PULL junta tudo.
 
-### 7. Rust (`feat/rust`)
+### 7. Rust (`fork`)
 
 A fonte fica no cart, o `rustc` do PC compila para WASM, e o resultado vai no chunk binário que o TIC-80 já tem.
 
@@ -165,7 +171,7 @@ A fonte fica no cart, o `rustc` do PC compila para WASM, e o resultado vai no ch
 
 **Pronto quando** o erro do `rustc` aparece no console, com a linha do cart.
 
-### 8. vVPU (`feat/vvpu`)
+### 8. vVPU (`fork`)
 
 Operações em C sobre lotes de vetores: `count` vetores de `dim` componentes em `float`. No teste, mover 10 mil pontos em Lua caiu de 0,40 ms para 0,003 ms.
 
@@ -181,7 +187,7 @@ Operações em C sobre lotes de vetores: `count` vetores de `dim` componentes em
 
 **Pronto quando** o mesmo exemplo de partículas roda em Lua, JS, TypeScript e Rust.
 
-### 9. Clock de console antigo (`feat/clock`)
+### 9. Clock de console antigo (`fork`)
 
 Só neste fork: o oficial [recusou limite de CPU](https://github.com/nesbox/TIC-80/issues/1788). Vale para carts com a linha `-- clock: 3.58`; sem ela, o cart roda solto como no oficial.
 
@@ -196,7 +202,7 @@ Só neste fork: o oficial [recusou limite de CPU](https://github.com/nesbox/TIC-
 
 **Pronto quando** um cart com a linha fica lento no mesmo ponto em Lua e em TypeScript.
 
-### 10. Vários scripts num cart: interface (`feat/multi-script`)
+### 10. Vários scripts num cart: interface (`fork`)
 
 - [ ] Uma aba por arquivo no editor de código
 - [ ] Criar, renomear e apagar arquivo
@@ -213,7 +219,7 @@ Vêm de `antigo/lua54` e ficam só aqui. O Forth saiu das builds oficiais porque
 
 **Pronto quando** um projeto liberado lê um arquivo da própria pasta e um baixado não consegue.
 
-### 12. Rhai (`feat/rhai`)
+### 12. Rhai (`fork`)
 
 Por último, porque nada depende dele. Custa 2,2 MB, exige cargo na build e é de 5 a 13 vezes mais lento que o Lua nos testes.
 

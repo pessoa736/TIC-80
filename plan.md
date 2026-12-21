@@ -33,25 +33,25 @@ O GitHub aceita [um fork por conta](https://lists.boost.org/archives/list/boost@
 
 ## Branches
 
-Cada feature é um branch que sai do `main` do oficial, nunca do seu `main`. Assim o PR leva só aquela feature, e todas se juntam no seu `main` por merge.
+O que pode virar PR no oficial (`fix/lang-chunk`, `feat/lua55` e `feat/typescript`) fica cada um no seu branch, saindo do `main` do oficial. Todo o resto, que não deve entrar lá, fica junto num branch só, o `fork`, que também recebe os três por merge.
 
 | Branch | Entrega | Tamanho | PR no oficial |
 | --- | --- | --- | --- |
 | `fix/lang-chunk` | Conserta um bug: ao salvar, o cart perde a linguagem gravada fora do comentário script: | 1 linha + teste | Sim, e é o melhor primeiro PR |
 | `feat/lua55` | Lua 5.5 escolhido pela linha `-- lua: 5.5`; sem ela, o cart fica no 5.3 | Pequeno | Possível: o autor [deixou essa porta aberta](https://github.com/nesbox/TIC-80/issues/1126) |
 | `feat/typescript` | Linguagem `ts` | Pequeno | Possível, abrindo uma issue antes. Em 2017 ele [recusou pelo peso](https://github.com/nesbox/TIC-80/issues/290) do compilador inteiro, e o Sucrase é leve |
-| `feat/multi-script` | Vários arquivos e linguagens num cart | Grande | Não: [recusado em 6 de dezembro](https://github.com/nesbox/TIC-80/issues/569) |
-| `feat/git` | Projeto em pasta e tela de git no editor, no PC e no celular | Grande | Não: para projeto em vários arquivos, ele [indica ferramentas externas](https://github.com/nesbox/TIC-80/issues/2639) |
-| `feat/rust` | `script: rust` com compilação no Ctrl+R | Médio | Baixa: ele prefere [cart com o WASM pronto](https://github.com/nesbox/TIC-80/issues/1849) |
-| `feat/vvpu` | Vetores e lotes, com RAM própria | Grande | Baixa: função nova da API precisa existir nas 15 linguagens |
-| `feat/clock` | Clock de console antigo para a CPU e a vVPU | Médio | Não: ele [recusou limite de CPU](https://github.com/nesbox/TIC-80/issues/1788) em dezembro |
-| `feat/rhai` | Linguagem `rhai` | Médio | Baixa: obriga a ter Rust na build |
+| `fork` | Vários arquivos e linguagens num cart | Grande | Não: [recusado em 6 de dezembro](https://github.com/nesbox/TIC-80/issues/569) |
+| `fork` | Projeto em pasta e tela de git no editor, no PC e no celular | Grande | Não: para projeto em vários arquivos, ele [indica ferramentas externas](https://github.com/nesbox/TIC-80/issues/2639) |
+| `fork` | `script: rust` com compilação no Ctrl+R | Médio | Baixa: ele prefere [cart com o WASM pronto](https://github.com/nesbox/TIC-80/issues/1849) |
+| `fork` | Vetores e lotes, com RAM própria | Grande | Baixa: função nova da API precisa existir nas 15 linguagens |
+| `fork` | Clock de console antigo para a CPU e a vVPU | Médio | Não: ele [recusou limite de CPU](https://github.com/nesbox/TIC-80/issues/1788) em dezembro |
+| `fork` | Linguagem `rhai` | Médio | Baixa: obriga a ter Rust na build |
 
 Linguagem nova de colaborador entra mesmo: [YueScript](https://github.com/nesbox/TIC-80/pull/2743), [MiniScript](https://github.com/nesbox/TIC-80/pull/2992), [Forth](https://github.com/nesbox/TIC-80/pull/2947) e [Gravity](https://github.com/nesbox/TIC-80/pull/3083) foram aceitos assim.
 
 Duas regras evitam dor de cabeça:
 
-- **Um branch de feature não depende de outro.** O que liga dois deles, como a ponte do Rhai ou o `Vec<3>` do TypeScript, vai em commits no seu `main`.
+- **Um branch de PR não depende de outro.** O que liga dois deles, como o `Vec<3>` do TypeScript, vai em commit no `fork`.
 - **Atualize com rebase** em cima do `main` oficial antes de abrir o PR. Ele recebeu 367 commits desde que seu fork saiu.
 
 Os documentos do fork, este plano e o roadmap, ficam no branch [`doc`](https://github.com/pessoa736/TIC-80/tree/doc). Ele não tem nenhum commit em comum com os outros branches, então o GitHub não consegue abrir PR dele nem para ele.
@@ -241,7 +241,7 @@ Manter um texto só evita mexer no formato `.tic`, no `.png` e no projeto em tex
 ### Regras
 
 - **Quem manda é o arquivo principal.** Só ele tem `TIC`, `SCN`, `BDR` e `MENU`. Os outros expõem funções.
-- **Uma VM por linguagem**, aberta no primeiro `require`. Cart de um arquivo só roda como hoje.
+- **Uma VM por arquivo de outra linguagem**, aberta no primeiro `require`. Arquivo na mesma linguagem de quem chama é módulo comum, na mesma VM. Cart de um arquivo só roda como hoje.
 - **Passam pela ponte:** número, booleano, texto e vetor da vVPU. Tabela e objeto não passam.
 - **A linha do erro é a do cart**, seja qual for o arquivo.
 - **Todos os `.rs` do cart viram um WASM só**, porque o cart tem um chunk binário.
