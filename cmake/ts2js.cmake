@@ -1,5 +1,5 @@
 # Writes INPUT, a JavaScript file, into OUTPUT as `static const char TsCompiler[]`,
-# zero-terminated. Run by cmake/quickjs.cmake with cmake -P.
+# zero-terminated. Included by cmake/quickjs.cmake at configure time.
 file(READ ${INPUT} HEX HEX)
 string(LENGTH "${HEX}" SIZE)
 math(EXPR SIZE "${SIZE} / 2")

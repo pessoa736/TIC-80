@@ -120,19 +120,20 @@ endif()
 if(BUILD_WITH_TS)
 
     # vendor/sucrase/ts2js.js as a C array: it is JavaScript, and QuickJS
-    # runs it in a context of its own (src/api/js.c, transpile).
+    # runs it in a context of its own (src/api/js.c, transpile). Written at
+    # configure time, so the header is there for tools that only configure
+    # (clang-tidy); a new bundle configures again.
     set(TS2JS_SOURCE ${CMAKE_SOURCE_DIR}/vendor/sucrase/ts2js.js)
     set(TS2JS_HEADER ${CMAKE_BINARY_DIR}/sucrase/ts2js.h)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TS2JS_SOURCE} ${CMAKE_SOURCE_DIR}/cmake/ts2js.cmake)
 
-    add_custom_command(
-        OUTPUT ${TS2JS_HEADER}
-        COMMAND ${CMAKE_COMMAND} -DINPUT=${TS2JS_SOURCE} -DOUTPUT=${TS2JS_HEADER}
-            -P ${CMAKE_SOURCE_DIR}/cmake/ts2js.cmake
-        DEPENDS ${TS2JS_SOURCE} ${CMAKE_SOURCE_DIR}/cmake/ts2js.cmake
-        COMMENT "Embedding the TypeScript transpiler"
-    )
+    if(${TS2JS_SOURCE} IS_NEWER_THAN ${TS2JS_HEADER} OR ${CMAKE_SOURCE_DIR}/cmake/ts2js.cmake IS_NEWER_THAN ${TS2JS_HEADER})
+        set(INPUT ${TS2JS_SOURCE})
+        set(OUTPUT ${TS2JS_HEADER})
+        include(${CMAKE_SOURCE_DIR}/cmake/ts2js.cmake)
+    endif()
 
-    add_library(ts ${TIC_RUNTIME} ${CMAKE_SOURCE_DIR}/src/api/ts.c ${TS2JS_HEADER})
+    add_library(ts ${TIC_RUNTIME} ${CMAKE_SOURCE_DIR}/src/api/ts.c)
 
     if(NOT BUILD_STATIC)
         set_target_properties(ts PROPERTIES PREFIX "")
