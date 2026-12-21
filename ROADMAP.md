@@ -19,7 +19,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | A começar | Não |
 | [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | Tela do cartão e editor de um arquivo prontos no `fork` | Não |
 | [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
-| [11. os e io](#11-os-e-io-direto-no-main) | A portar | Não |
+| [11. io e os do fantasy computer](#11-io-e-os-só-do-fantasy-computer-fork) | Pronto no `fork` (Lua) | Não |
 | [12. Rhai](#12-rhai-fork) | Protótipo rodou | Pouco provável |
 | [13. Help](#13-help) | Em cada etapa e no fim | – |
 
@@ -225,7 +225,7 @@ O cart é um cartão de memória: o pedaço de código (64 KB, 512 KB no PRO) gu
 - [x] O editor de código mostra um arquivo por vez, sem as linhas `@@@`; CTRL+PGUP e CTRL+PGDN passam de arquivo; o erro de um arquivo abre ele na linha certa
 - [x] Opção ALL FILES no menu do editor para ver o código inteiro, como antes
 - [x] Help: `help files` com a tela do cartão e as teclas
-- [ ] Ler os arquivos de dados de dentro do cart (depende da etapa 11)
+- [x] Ler os arquivos de dados de dentro do cart, com o `io` da etapa 11 (Lua)
 
 **Pronto quando** dá para editar um cart de três arquivos sem ver as linhas `@@@`.
 
@@ -254,18 +254,20 @@ A checagem:
 
 **Pronto quando** um erro de tipo aparece na margem sem travar a digitação, e a caixa sugere uma função de outro arquivo.
 
-### 11. `io` e `os` só do fantasy computer (`fork`) — proposta, esperando seu ok
+### 11. `io` e `os` só do fantasy computer (`fork`)
 
-O `os` e o `io` do código antigo não voltam: davam ao cart acesso à máquina de verdade. Só voltam se servirem para algo dentro do TIC-80, sem sair dele. A proposta:
+O `os` e o `io` do código antigo não voltam: davam ao cart acesso à máquina de verdade. Voltaram só as partes que servem dentro do TIC-80, sem sair dele.
 
-- [ ] `io.open` e `io.lines` só para ler os arquivos do próprio cart: um `-- @@@ file: fases.txt` vira dados que o jogo lê (fases, diálogos, tabelas), sem virar código
-- [ ] `os.time`, `os.clock`, `os.date` e `os.difftime`, que só dão o relógio (o `tstamp()` já dá a hora de hoje)
-- [ ] Nada de `os.execute`, `os.remove`, `os.rename`, `os.getenv`, `os.tmpname`, nem `io.open` fora do cart
-- [ ] Help
+- [x] `io.open` e `io.lines` só leem os arquivos do próprio cart, pelo nome com extensão (`levels.txt`, `main.lua`): um `-- @@@ file: fases.txt` vira dados que o jogo lê (fases, diálogos, tabelas), sem virar código. O arquivo tem `read` (`"l"`, `"L"`, `"n"`, `"a"` ou um número), `lines`, `seek` e `close`; `write` e abrir com outro modo dão erro
+- [x] `os.time`, `os.clock`, `os.date` e `os.difftime`, que só dão o relógio
+- [x] Nada de `os.execute`, `os.exit`, `os.remove`, `os.rename`, `os.getenv`, `os.tmpname`, `os.setlocale`, nem `io.open` fora do cart, `io.popen`, `io.write` ou `io.input`
+- [x] Lua 5.3 e Lua 5.5
+- [x] Help: `help files`
+- [ ] JS e TypeScript lerem os arquivos de dados também
 
-Já feito no `fork`, pelo mesmo princípio:
+Já feito no `fork`, pelo mesmo princípio, e que fica só no fork:
 
-- [x] `require` não procura mais `.lua` no disco: o Lua do TIC-80 oficial deixa um cart mudar `package.path` e rodar qualquer `.lua` da máquina com `require` (testado). No fork, ele só acha `package.preload` e os arquivos do cart; `package.loadlib` saiu. Vale um `fix/` para o oficial
+- [x] `require` não procura mais `.lua` no disco: o Lua do TIC-80 oficial deixa um cart mudar `package.path` e rodar qualquer `.lua` da máquina com `require` (testado). No fork, ele só acha `package.preload` e os arquivos do cart; `package.loadlib` saiu
 
 ### 12. Rhai (`fork`)
 

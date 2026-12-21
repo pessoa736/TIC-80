@@ -29,7 +29,7 @@ O GitHub aceita [um fork por conta](https://lists.boost.org/archives/list/boost@
 - [x] Copiar o `main` antigo para o branch `antigo/lua54`
 - [x] Trazer o `main` do fork para o commit atual do oficial
 - [x] Renomear o repositório para `TIC-80`
-- [ ] `io` e `os` só do fantasy computer (proposta)
+- [x] `io` e `os` só do fantasy computer (Lua)
 
 ## Branches
 
@@ -348,7 +348,7 @@ Os dois rodaram no mesmo binário e no mesmo cart, um chamando o outro. O truque
 - **Ganho:** cerca de 20% mais rápido desenhando a tela pixel a pixel (1,0 ms contra 1,3 ms por quadro).
 - **No seu fork:** cart novo já nasce com `-- lua: 5.5`. Seus carts do fork antigo, que eram 5.4, precisam ganhar essa linha.
 
-O `os` e o `io` do código antigo não voltam, porque davam acesso à máquina. A proposta é um `io` que só lê os arquivos do próprio cart e um `os` que só dá o relógio. O Forth saiu das builds oficiais porque [dava ao cart acesso à memória do computador](https://github.com/nesbox/TIC-80/pull/3133); pelo mesmo motivo, o `require` do fork não roda mais `.lua` do disco.
+O `os` e o `io` do código antigo não voltam, porque davam acesso à máquina. No lugar, o fork tem um `io` que só lê os arquivos do próprio cart e um `os` que só dá o relógio. O Forth saiu das builds oficiais porque [dava ao cart acesso à memória do computador](https://github.com/nesbox/TIC-80/pull/3133); pelo mesmo motivo, o `require` do fork não roda mais `.lua` do disco. Essa correção fica só no fork.
 
 ## Sugestões, tipos e checagem no editor
 
@@ -412,7 +412,7 @@ A ordem começa pelo que é pequeno e já está provado, e deixa o Rhai por últ
 8. **vVPU.** Primeiro o núcleo em C com a RAM própria, depois Lua, JS, TypeScript e Rust.
 9. **Clock.** O contador do Lua e a lentidão. Os contadores das outras linguagens entram no `fork` quando elas chegarem. Pronto quando um cart com `-- clock: 3.58` fica lento no mesmo ponto em Lua e em TypeScript.
 10. **Vários scripts, a interface.** O cart como cartão de memória: uma tela própria com blocos de 1 KB (64, ou 512 no PRO) para criar, renomear, copiar, apagar e abrir arquivos, de código ou de dados (`.txt`, `.json`, `.csv`). O editor de código mostra um arquivo por vez, e a opção ALL FILES volta ao código inteiro.
-11. **`io` e `os` só do fantasy computer.** Ler os arquivos do próprio cart e o relógio, nada da máquina. Proposta, esperando seu ok.
+11. **`io` e `os` só do fantasy computer.** Ler os arquivos do próprio cart e o relógio, nada da máquina. Pronto no `fork` para Lua 5.3 e 5.5.
 12. **Rhai.** Com o contador do clock.
 13. **Help.** Cada branch já atualiza o `help` da sua parte: `spec`, `ram`, `api`, `commands`, `keys` e `license`. No fim, uma revisão no `main` confere o `help` inteiro com tudo junto.
 
