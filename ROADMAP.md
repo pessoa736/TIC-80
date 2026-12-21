@@ -104,9 +104,9 @@ O código continua num texto só, dividido por linhas `-- @@@ file: nome.ext`. U
 - [x] `require "nome"`: módulo normal na mesma linguagem, ponte entre linguagens diferentes
 - [x] Erro com a linha certa do cart, em qualquer arquivo (Lua e JS)
 - [x] Lua 5.3, Lua 5.5 e JS chamam e são chamados; WASM, Fennel, MoonScript e YueScript são chamados
-- [ ] `export` que junta tudo num script só quando dá, para rodar no TIC-80 oficial
+- [x] `export` html, win e mac juntam tudo num script só quando dá (só Lua 5.3 ou só JS), para rodar no TIC-80 oficial; senão avisam que o cart precisa do player do fork
 - [ ] Players deste fork no GitHub Releases, para os carts que não dá para juntar
-- [ ] Help: `require` e a linha `@@@ file:`
+- [x] Help: `help files`, com `require`, a linha `@@@ file:`, a ponte e o export
 
 **Pronto quando** um cart com Lua e TypeScript roda usando `require`.
 
