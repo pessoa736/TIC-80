@@ -221,7 +221,7 @@ struct Code
     struct
     {
         bool on;
-        char* buf;                 // MAX_CODE + 2 bytes
+        char* buf;                 // a tic_code, as the text model needs
         char name[CARTFILES_NAME]; // the cart's name for it
         s32 firstLine;             // the cart's line its text starts on
         s32 index;                 // its place in the cart, main is 0
