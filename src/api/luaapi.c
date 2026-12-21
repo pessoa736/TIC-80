@@ -2429,8 +2429,13 @@ typedef struct
     size_t size;
     size_t pos;
     bool closed;
-    char data[];
+    // the text follows the struct
 } CartFileHandle;
+
+static const char* cartFileData(const CartFileHandle* file)
+{
+    return (const char*)(file + 1);
+}
 
 static CartFileHandle* checkCartFile(lua_State* lua, s32 index)
 {
@@ -2444,14 +2449,14 @@ static CartFileHandle* checkCartFile(lua_State* lua, s32 index)
 
 static bool readNumber(lua_State* lua, CartFileHandle* file)
 {
-    while(file->pos < file->size && isspace((u8)file->data[file->pos]))
+    while(file->pos < file->size && isspace((u8)cartFileData(file)[file->pos]))
         file->pos++;
 
     char buffer[64];
     size_t size = 0;
 
-    while(file->pos < file->size && size < sizeof buffer - 1 && strchr("0123456789+-.xXaAbBcCdDeEfFpP", file->data[file->pos]))
-        buffer[size++] = file->data[file->pos++];
+    while(file->pos < file->size && size < sizeof buffer - 1 && strchr("0123456789+-.xXaAbBcCdDeEfFpP", cartFileData(file)[file->pos]))
+        buffer[size++] = cartFileData(file)[file->pos++];
 
     buffer[size] = '\0';
 
@@ -2470,7 +2475,7 @@ static bool readLine(lua_State* lua, CartFileHandle* file, bool keep)
         return false;
     }
 
-    const char* start = file->data + file->pos;
+    const char* start = cartFileData(file) + file->pos;
     const char* end = memchr(start, '\n', file->size - file->pos);
     const size_t size = end ? (size_t)(end - start) : file->size - file->pos;
 
@@ -2488,13 +2493,13 @@ static bool readChars(lua_State* lua, CartFileHandle* file, size_t count)
     }
 
     const size_t size = MIN(count, file->size - file->pos);
-    lua_pushlstring(lua, file->data + file->pos, size);
+    lua_pushlstring(lua, cartFileData(file) + file->pos, size);
     file->pos += size;
     return true;
 }
 
 // The formats of file:read from first on; as many values as formats.
-static s32 readFormats(lua_State* lua, CartFileHandle* file, s32 first, s32 last)
+static int readFormats(lua_State* lua, CartFileHandle* file, s32 first, s32 last)
 {
     if(first > last)
     {
@@ -2523,7 +2528,7 @@ static s32 readFormats(lua_State* lua, CartFileHandle* file, s32 first, s32 last
                 case 'l': ok = readLine(lua, file, false); break;
                 case 'L': ok = readLine(lua, file, true); break;
                 case 'a':
-                    lua_pushlstring(lua, file->data + file->pos, file->size - file->pos);
+                    lua_pushlstring(lua, cartFileData(file) + file->pos, file->size - file->pos);
                     file->pos = file->size;
                     ok = true;
                     break;
@@ -2538,13 +2543,13 @@ static s32 readFormats(lua_State* lua, CartFileHandle* file, s32 first, s32 last
     return count;
 }
 
-static s32 cartFileRead(lua_State* lua)
+static int cartFileRead(lua_State* lua)
 {
     CartFileHandle* file = checkCartFile(lua, 1);
     return readFormats(lua, file, 2, lua_gettop(lua));
 }
 
-static s32 cartFileLinesStep(lua_State* lua)
+static int cartFileLinesStep(lua_State* lua)
 {
     CartFileHandle* file = lua_touserdata(lua, lua_upvalueindex(1));
 
@@ -2567,7 +2572,7 @@ static s32 cartFileLinesStep(lua_State* lua)
 }
 
 // The iterator of file:lines and io.lines; toClose closes the file at its end.
-static s32 pushLines(lua_State* lua, s32 fileIndex, s32 first, bool toClose)
+static int pushLines(lua_State* lua, s32 fileIndex, s32 first, bool toClose)
 {
     const s32 formats = MAX(lua_gettop(lua) - first + 1, 0);
 
@@ -2584,13 +2589,13 @@ static s32 pushLines(lua_State* lua, s32 fileIndex, s32 first, bool toClose)
     return 1;
 }
 
-static s32 cartFileLines(lua_State* lua)
+static int cartFileLines(lua_State* lua)
 {
     checkCartFile(lua, 1);
     return pushLines(lua, 1, 2, false);
 }
 
-static s32 cartFileSeek(lua_State* lua)
+static int cartFileSeek(lua_State* lua)
 {
     CartFileHandle* file = checkCartFile(lua, 1);
     static const char* const Modes[] = {"set", "cur", "end", NULL};
@@ -2612,7 +2617,7 @@ static s32 cartFileSeek(lua_State* lua)
     return 1;
 }
 
-static s32 cartFileClose(lua_State* lua)
+static int cartFileClose(lua_State* lua)
 {
     CartFileHandle* file = checkCartFile(lua, 1);
     file->closed = true;
@@ -2620,20 +2625,20 @@ static s32 cartFileClose(lua_State* lua)
     return 1;
 }
 
-static s32 cartFileWrite(lua_State* lua)
+static int cartFileWrite(lua_State* lua)
 {
     checkCartFile(lua, 1);
     return luaL_error(lua, "the cart's files are read-only");
 }
 
-static s32 cartFileToString(lua_State* lua)
+static int cartFileToString(lua_State* lua)
 {
     CartFileHandle* file = luaL_checkudata(lua, 1, CART_FILE_META);
     lua_pushstring(lua, file->closed ? "file (closed)" : "file (cart)");
     return 1;
 }
 
-static s32 ioOpenFile(lua_State* lua, const char* name)
+static int ioOpenFile(lua_State* lua, const char* name)
 {
     tic_core* core = getLuaCore(lua);
     s32 size = 0;
@@ -2651,12 +2656,12 @@ static s32 ioOpenFile(lua_State* lua, const char* name)
     file->size = size;
     file->pos = 0;
     file->closed = false;
-    memcpy(file->data, text, size);
+    memcpy(file + 1, text, size);
     luaL_setmetatable(lua, CART_FILE_META);
     return 1;
 }
 
-static s32 lua_io_open(lua_State* lua)
+static int lua_io_open(lua_State* lua)
 {
     const char* name = luaL_checkstring(lua, 1);
     const char* mode = luaL_optstring(lua, 2, "r");
@@ -2672,7 +2677,7 @@ static s32 lua_io_open(lua_State* lua)
     return ioOpenFile(lua, name);
 }
 
-static s32 lua_io_lines(lua_State* lua)
+static int lua_io_lines(lua_State* lua)
 {
     const char* name = luaL_checkstring(lua, 1);
 
@@ -2683,7 +2688,7 @@ static s32 lua_io_lines(lua_State* lua)
     return pushLines(lua, 1, 2, true);
 }
 
-static s32 lua_io_type(lua_State* lua)
+static int lua_io_type(lua_State* lua)
 {
     luaL_checkany(lua, 1);
     CartFileHandle* file = luaL_testudata(lua, 1, CART_FILE_META);
