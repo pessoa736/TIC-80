@@ -198,7 +198,7 @@ static void loadRows(const char* text, s32 size, u8* rows, const struct Section*
     }
 }
 
-static s32 byName(const void* a, const void* b)
+static int byName(const void* a, const void* b)
 {
     return strcmp(*(const char* const*)a, *(const char* const*)b);
 }
