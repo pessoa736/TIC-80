@@ -302,3 +302,188 @@ bool tic_core_starting_library(tic_mem* memory)
     const struct tic_vms* vms = ((tic_core*)memory)->vms;
     return vms && vms->library;
 }
+
+// Flattening: the files of a cart joined into one script an official TIC-80
+// runs, which knows nothing of files. Possible when every file is in the main
+// file's language and that language has a module system to rebuild:
+// Lua 5.3 (package.preload) and JavaScript (a small require).
+
+typedef struct
+{
+    char* data;
+    size_t size;
+    size_t used;
+    bool failed;
+} Text;
+
+static void put(Text* text, const char* data, size_t size)
+{
+    if(text->failed)
+        return;
+
+    if(text->used + size + 1 > text->size)
+    {
+        const size_t grown = (text->used + size + 1) * 2;
+        char* data2 = realloc(text->data, grown);
+
+        if(!data2)
+        {
+            text->failed = true;
+            return;
+        }
+
+        text->data = data2;
+        text->size = grown;
+    }
+
+    if(!text->data)
+    {
+        text->failed = true;
+        return;
+    }
+
+    memcpy(text->data + text->used, data, size);
+    text->used += size;
+    text->data[text->used] = '\0';
+}
+
+static void puts_(Text* text, const char* string)
+{
+    put(text, string, strlen(string));
+}
+
+// The code of a file without the line breaks that kept its cart lines.
+static const char* body(const tic_cart_file* file)
+{
+    const char* code = file->code;
+
+    while(*code == '\n')
+        code++;
+
+    return code;
+}
+
+// The main file's first lines that are comments (title, author, script...),
+// which stay first; the rest goes after the modules.
+static const char* headerEnd(const char* code, const char* comment)
+{
+    const char* line = code;
+    const size_t size = comment ? strlen(comment) : 0;
+
+    while(size && *line)
+    {
+        const char* start = line;
+
+        while(*start == ' ' || *start == '\t')
+            start++;
+
+        if(strncmp(start, comment, size) != 0)
+            break;
+
+        const char* end = strchr(line, '\n');
+        line = end ? end + 1 : line + strlen(line);
+    }
+
+    return line;
+}
+
+static void flattenLua(Text* out, const struct tic_vms* vms)
+{
+    for(s32 i = 1; i < vms->count; i++)
+    {
+        puts_(out, "package.preload[\"");
+        puts_(out, vms->files[i].name);
+        puts_(out, "\"] = function(...)\n");
+        puts_(out, body(&vms->files[i]));
+        puts_(out, "\nend\n");
+    }
+}
+
+static void flattenJs(Text* out, const struct tic_vms* vms)
+{
+    puts_(out, "var __tic_files = {\n");
+
+    for(s32 i = 1; i < vms->count; i++)
+    {
+        puts_(out, "\"");
+        puts_(out, vms->files[i].name);
+        puts_(out, "\": function(module, exports, require) {\n");
+        puts_(out, body(&vms->files[i]));
+        puts_(out, "\n},\n");
+    }
+
+    puts_(out,
+          "};\n"
+          "var require = (function() {\n"
+          "  var cache = {};\n"
+          "  return function(name) {\n"
+          "    if (name in cache) return cache[name].exports;\n"
+          "    var file = __tic_files[name];\n"
+          "    if (!file) throw new Error(\"the cart has no file '\" + name + \"'\");\n"
+          "    var module = cache[name] = {exports: {}};\n"
+          "    file(module, module.exports, require);\n"
+          "    return module.exports;\n"
+          "  };\n"
+          "})();\n");
+}
+
+char* tic_core_flatten(const char* code, const tic_script* main, const char** reason)
+{
+    *reason = NULL;
+
+    struct tic_vms* vms = calloc(1, sizeof(struct tic_vms));
+
+    if(!vms)
+    {
+        *reason = "out of memory";
+        return NULL;
+    }
+
+    splitFiles(vms, code, main);
+
+    char* result = NULL;
+
+    if(vms->count > 1)
+    {
+        for(s32 i = 1; i < vms->count && !*reason; i++)
+            if(vms->files[i].script != main)
+                *reason = "its files are in more than one language";
+
+        const bool lua = strcmp(main->name, "lua") == 0;
+        const bool js = strcmp(main->name, "js") == 0;
+
+        if(!*reason && !lua && !js)
+            *reason = "only Lua 5.3 and JavaScript files can be joined into one";
+
+        if(!*reason)
+        {
+            const char* mainCode = vms->files[0].code;
+            const char* header = headerEnd(mainCode, main->singleComment);
+            Text out = {0};
+
+            put(&out, mainCode, header - mainCode);
+
+            if(lua)
+                flattenLua(&out, vms);
+            else
+                flattenJs(&out, vms);
+
+            puts_(&out, header);
+
+            if(out.failed)
+            {
+                free(out.data);
+                *reason = "out of memory";
+            }
+            else
+                result = out.data;
+        }
+    }
+
+    for(s32 i = 0; i < vms->count; i++)
+        free(vms->files[i].code);
+
+    free(vms);
+
+    return result;
+}

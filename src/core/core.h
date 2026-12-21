@@ -272,6 +272,11 @@ typedef struct
 
 } tic_core;
 
+// The files of a cart joined into one script an official TIC-80 can run:
+// malloc'd, NULL when there is one file only or when they cannot be joined,
+// and then reason says why (NULL for one file).
+char* tic_core_flatten(const char* code, const tic_script* main, const char** reason);
+
 bool tic_core_vms_init(tic_core* core, const char* code, const tic_script* script);
 void tic_core_vms_close(tic_core* core);
 

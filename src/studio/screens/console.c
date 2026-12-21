@@ -2528,6 +2528,47 @@ static void onExportGet(const net_get_data* data)
     }
 }
 
+// An official player knows nothing of a cart's files: for the packing, the
+// cart's code becomes the files joined into one script (tic_core_flatten),
+// and joinedCodeDone puts the code back. The original code, or NULL when
+// nothing changed; a cart that cannot be joined is packed as it is, with a
+// warning, since it needs this fork's player.
+static char* joinCodeForExport(Console* console)
+{
+    tic_mem* tic = console->tic;
+    const char* reason = NULL;
+    char* flat = tic_core_flatten(tic->cart.code.data, tic_get_script(tic), &reason);
+
+    if(reason)
+    {
+        printError(console, "\nwarning: this cart runs only on this fork's player, ");
+        printError(console, reason);
+    }
+
+    if(!flat)
+        return NULL;
+
+    char* original = NULL;
+
+    if(strlen(flat) < sizeof tic->cart.code.data && (original = strdup(tic->cart.code.data)))
+        snprintf(tic->cart.code.data, sizeof tic->cart.code.data, "%s", flat);
+    else
+        printError(console, "\nwarning: the joined code does not fit in the cart, packed as it is");
+
+    free(flat);
+    return original;
+}
+
+static void joinedCodeDone(Console* console, char* original)
+{
+    if(original)
+    {
+        tic_mem* tic = console->tic;
+        snprintf(tic->cart.code.data, sizeof tic->cart.code.data, "%s", original);
+        free(original);
+    }
+}
+
 static void onNativeExportGet(const net_get_data* data)
 {
     switch(data->type)
@@ -2548,7 +2589,11 @@ static void onNativeExportGet(const net_get_data* data)
             const char* path = tic_fs_path(console->fs, filename);
             void* buf = NULL;
 
-            onFileExported(console, filename, (buf = embed_cart(console->tic, data->done.data, &size)) && fs_write(path, buf, size));
+            char* original = joinCodeForExport(console);
+            buf = embed_cart(console->tic, data->done.data, &size);
+            joinedCodeDone(console, original);
+
+            onFileExported(console, filename, buf && fs_write(path, buf, size));
             chmod(path, DEFAULT_CHMOD);
 
             if(buf)
@@ -2836,7 +2881,9 @@ static void onHtmlPageGet(const net_get_data* data)
 
                 SCOPE(free(cart))
                 {
+                    char* original = joinCodeForExport(console);
                     s32 cartSize = tic_cart_save(&tic->cart, cart);
+                    joinedCodeDone(console, original);
 
                     if(cartSize)
                     {
@@ -4931,6 +4978,32 @@ static void onHelp_terms(Console* console)
 {
     printLine(console);
     printBack(console, TermsText);
+}
+
+static void onHelp_files(Console* console)
+{
+    printLine(console);
+    printBack(console,
+              "A cart can hold several files. A comment line starts each one:\n"
+              "\n"
+              "  -- @@@ file: enemy.lua\n"
+              "\n"
+              "with the comment mark of the language of the file before it.\n"
+              "The text before the first such line is the main file: only it\n"
+              "has TIC, BOOT, SCN, BDR and MENU.\n"
+              "\n"
+              "require \"enemy\" gives the file named enemy:\n"
+              "- in the main file's language, a module, as in plain Lua or JS;\n"
+              "- in another one (.js .ts .lua .wasm .fnl .moon .yue), an object\n"
+              "  whose functions call the file's globals, in its own VM.\n"
+              "  Numbers, booleans and strings cross; tables and objects don't.\n"
+              "\n"
+              "A file without a version line runs on the main file's version;\n"
+              "\"-- lua: 5.5\" on its own first lines picks Lua 5.5 for it.\n"
+              "Errors name the line of the cart, whatever the file.\n"
+              "\n"
+              "export html, win and mac join the files into one script when\n"
+              "they are all Lua 5.3 or all JS, so official players run them.");
 }
 
 static void onHelp_license(Console* console)

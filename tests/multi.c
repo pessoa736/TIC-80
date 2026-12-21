@@ -7,6 +7,7 @@
 #include "core/core.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(_WIN32) && !defined(TIC_RUNTIME_STATIC)
@@ -313,6 +314,71 @@ static void testTypescript(tic_mem* tic)
 }
 #endif
 
+// Joined into one script, a cart runs the same without files (as on the
+// official TIC-80): flatten, then run the result.
+static void runFlat(tic_mem* tic, const char* code, const tic_script* main, const char* trace)
+{
+    const char* reason = NULL;
+    char* flat = tic_core_flatten(code, main, &reason);
+
+    if(!flat)
+        fprintf(stderr, "not joined: %s\n", reason ? reason : "one file");
+
+    assert(flat && !reason);
+    assert(!strstr(flat, "@@@ file:"));
+
+    run(tic, flat);
+    expect(trace);
+
+    free(flat);
+}
+
+static void testFlatten(tic_mem* tic)
+{
+    runFlat(tic,
+            "-- title: flat\n"
+            "-- script: lua\n"
+            "local m = require 'util'\n"
+            "trace(m.double(21))\n"
+            "trace(require('util') == m)\n"
+            "function TIC() end\n"
+            "-- @@@ file: util.lua\n"
+            "local M = {}\n"
+            "local helper = require 'helper'\n"
+            "function M.double(x) return helper.twice(x) end\n"
+            "return M\n"
+            "-- @@@ file: helper.lua\n"
+            "return {twice = function(x) return x * 2 end}\n",
+            Lua53, "42\ntrue\n");
+
+    runFlat(tic,
+            "// script: js\n"
+            "const fmt = require('fmt')\n"
+            "trace(fmt.hello('flat'))\n"
+            "trace(require('fmt') === fmt)\n"
+            "function TIC() {}\n"
+            "// @@@ file: fmt.js\n"
+            "const pre = require('pre')\n"
+            "module.exports.hello = (n) => pre.word + ' ' + n\n"
+            "// @@@ file: pre.js\n"
+            "exports.word = 'hello'\n",
+            Js, "hello flat\ntrue\n");
+
+    // the header lines stay first, where the script line is looked for
+    const char* reason = NULL;
+    char* flat = tic_core_flatten("-- title: x\n-- script: lua\nprint(1)\n-- @@@ file: a.lua\nreturn 1\n", Lua53, &reason);
+    assert(flat && strncmp(flat, "-- title: x\n-- script: lua\npackage.preload", 42) == 0);
+    free(flat);
+
+    // what an official TIC-80 could not run is not joined, and says why
+    assert(!tic_core_flatten("-- script: lua\n", Lua53, &reason) && !reason);
+    assert(!tic_core_flatten("-- script: lua\n-- @@@ file: a.js\n", Lua53, &reason) && reason);
+    assert(!tic_core_flatten("-- script: lua\n-- @@@ file: a.lua\n-- lua: 5.5\n", Lua53, &reason) && reason);
+    assert(!tic_core_flatten("-- lua: 5.5\n-- @@@ file: a.lua\n", Lua55, &reason) && reason);
+
+    puts("flatten ok");
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -339,6 +405,7 @@ int main(void)
     testTwoLuas(tic);
     testErrorLines(tic);
     testBridgeErrors(tic);
+    testFlatten(tic);
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif
