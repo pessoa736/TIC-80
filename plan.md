@@ -267,6 +267,12 @@ O TIC-80 salva no disco ou na estante (`shelf`) da sua conta no tic80.com. O for
 
 Quem faz o trabalho é a [libgit2](https://github.com/libgit2/libgit2), uma biblioteca em C que compila para Windows, macOS, Linux, Android e iOS. A licença dela, GPLv2 com exceção de linkagem, permite usá-la num programa MIT como o TIC-80. Só uma mudança dentro da própria libgit2 teria de ter o código publicado.
 
+### Dentro do .tic, ou numa pasta se você quiser
+
+Por padrão, nada sai do `.tic`. Os scripts já são arquivos virtuais dentro dele (as linhas `-- @@@ file:`), e o git trata o cart como uma árvore de arquivos montada na memória: cada script e cada parte, como tiles, mapa e sons, vira um arquivo de texto no commit. A libgit2 consegue montar commit sem pasta no disco, e o repo local fica escondido na pasta do app. No celular, isso evita lidar com pastas.
+
+A pasta de verdade é opcional: o comando `project <nome>` abre o cart como pasta, para quem quer editar os arquivos em outro programa. O formato dos arquivos é o mesmo nos dois casos.
+
 ### Vincular um cart
 
 Uma linha no cabeçalho liga o cart ao repo. Ela vai junto no `.tic`, e para o TIC-80 oficial é só um comentário:

@@ -112,10 +112,12 @@ O código continua num texto só, dividido por linhas `-- @@@ file: nome.ext`. U
 
 ### 6. Projeto num repo git (`fork`)
 
-O cart vira uma pasta de texto ligada a um repo git, com uma tela de git no editor, no PC e no celular. Serve qualquer servidor: GitHub, GitLab, Codeberg ou um próprio. A maquete da tela está no [plano](plan.md#a-tela-de-git).
+O cart fica ligado a um repo git, com uma tela de git no editor, no PC e no celular. Serve qualquer servidor: GitHub, GitLab, Codeberg ou um próprio. A maquete da tela está no [plano](plan.md#a-tela-de-git).
+
+**Por padrão, tudo continua dentro do `.tic`.** Os scripts são os arquivos virtuais da etapa 5 (`-- @@@ file:`), e a tela de git trata o cart como uma árvore de arquivos sem tirar nada dele: cada script e cada parte (tiles, mapa, sons...) vira um arquivo no commit, montado pela libgit2 direto da memória. O repo local fica escondido na pasta do app. Quem quiser abrir os arquivos em outro editor pede uma pasta de verdade:
 
 ```text
-meu-jogo/
+meu-jogo/        só com "project meu-jogo"
   main.lua       cabeçalho, com "-- repo: <url>", e código principal
   inimigo.lua    um arquivo por script
   assets/
@@ -123,20 +125,20 @@ meu-jogo/
     map.txt      uma fileira do mapa por linha
 ```
 
-A pasta:
+Os arquivos:
 
-- [ ] `project <nome>`, portado de `antigo/lua54`, sem as pastas do LuaRocks
-- [ ] `save` e `load` de pasta, com as seções de texto de `src/studio/project.c` (pedem `-DBUILD_PRO=On`)
+- [ ] O cart como árvore: um arquivo por script e por parte, no mesmo formato de texto da pasta, gerado e lido sem tocar no disco
 - [ ] Linha em branco entre as linhas de `assets/`. Sem ela, mudar tiles vizinhos em dois aparelhos dá conflito
 - [ ] Recusar arquivo com marca de conflito. O loader de hoje aceita sem avisar e perde os tiles dali para baixo: no teste, sobraram 7 de 181
-- [ ] `.gitattributes` com `eol=lf` e `.gitignore` com `*.wasm`
+- [ ] Opcional: `project <nome>` abre o cart como pasta, portado de `antigo/lua54` sem as pastas do LuaRocks; `save` e `load` de pasta usam as seções de texto de `src/studio/project.c` (pedem `-DBUILD_PRO=On`)
+- [ ] Na pasta: `.gitattributes` com `eol=lf` e `.gitignore` com `*.wasm`
 
 O git:
 
 - [ ] [libgit2](https://github.com/libgit2/libgit2) em `vendor/`, compilada pelo CMake. A licença (GPLv2 com exceção de linkagem) permite linkar no TIC-80
 - [ ] HTTPS do sistema no Windows e no macOS; mbedTLS ou OpenSSL no Linux e no Android
 - [ ] Clone, pull, commit, push e merge, aceitando só endereço `https://`
-- [ ] Teste com um repo local, sem rede
+- [ ] Teste com um repo local, sem rede, com o cart só em memória e com a pasta
 
 O login:
 
@@ -155,8 +157,6 @@ A tela:
 - [ ] Help: os comandos, a tecla da tela e a licença da libgit2
 
 Na web não há git: a libgit2 não tem versão para navegador.
-
-O branch salva um script só. Vários arquivos entram no `main`, quando a etapa 5 e esta se juntarem.
 
 **Pronto quando** um PC e um celular mudam partes diferentes do mesmo jogo e o PULL junta tudo.
 
