@@ -1181,6 +1181,11 @@ jobs:
         with:
           packages: "build-tools;35.0.0 platforms;android-31 ndk;30.0.16248370"
 
+      # The APK's version comes from the last vX.Y.Z tag, and a fork does not
+      # carry the official tags: they come from the official repository.
+      - name: The official version tags
+        run: git fetch --no-recurse-submodules https://github.com/nesbox/TIC-80.git 'refs/tags/v*:refs/tags/v*'
+
       - name: Install ccache
         run: command -v ccache >/dev/null || { sudo apt-get update && sudo apt-get install -y ccache; }
 
