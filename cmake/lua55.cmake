@@ -38,6 +38,12 @@ if(BUILD_WITH_LUA55)
         target_compile_options(lua55 PRIVATE -fno-lto)
     endif()
 
+    # MSVC reports unreachable code and maybe-unset locals in the Lua sources
+    # from its optimizer, past the warning(push, 0) of lua55.c.
+    if(MSVC)
+        target_compile_options(lua55 PRIVATE /wd4702 /wd4701 /wd4703)
+    endif()
+
     if(NINTENDO_3DS)
         target_compile_definitions(lua55 PRIVATE LUA_32BITS)
     endif()
