@@ -1,20 +1,20 @@
 name: Fork release
 
-# Publishes this fork's players: the carts an official TIC-80 cannot run
-# (several languages in one cart, Lua 5.5, TypeScript, and what comes next)
-# run on these. It takes the players of the last Build of the fork branch
-# that passed, so it builds nothing itself: run Build on fork first.
+# Publishes this fork's players as a pre-release each time a Build of the fork
+# branch passes with a new feature in it: a commit since the last fork-* tag
+# whose subject starts with "feat" (feat: ..., feat(...): ...) or merges a
+# feat/ branch. build.yml calls it as its last job, on a push to fork, once
+# every platform has built. The players are the free ones, without PRO: the
+# PRO builds go to a private Drive, by hand.
 #
-# Run it from the Actions tab (Fork release, Run workflow) with a tag such
-# as fork-2026.12.21. The release is a pre-release of this repository.
+# It can also run from the Actions tab (Fork release, Run workflow), which
+# publishes the last Build of fork that passed whatever its commits are.
+# (A workflow_run trigger would be simpler, but it only fires for workflows
+# on the default branch, and this fork's default branch is the official main.)
 
 on:
+  workflow_call:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Tag of the release, like fork-2026.12.21'
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -29,67 +29,102 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag }}
     steps:
-      - name: The tag is new and well formed
-        run: |
-          case "$TAG" in
-            fork-*) ;;
-            *) echo "the tag has to start with fork- (the v tags are the official ones)" >&2; exit 1 ;;
-          esac
-          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "there is a release $TAG already" >&2
-            exit 1
-          fi
-
-      - name: The last good build of the fork branch
+      - name: The build to publish
         id: run
         run: |
-          gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --branch fork --status success \
-            --limit 1 --json databaseId,headSha,createdAt > run.json
-          id=$(jq -r '.[0].databaseId // empty' run.json)
-          [ -n "$id" ] || { echo "no Build of the fork branch has passed yet" >&2; exit 1; }
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            # called by build.yml: this run's own players
+            id=${{ github.run_id }}
+            sha=${{ github.sha }}
+          else
+            gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --branch fork --status success \
+              --limit 1 --json databaseId,headSha > run.json
+            id=$(jq -r '.[0].databaseId // empty' run.json)
+            sha=$(jq -r '.[0].headSha // empty' run.json)
+            [ -n "$id" ] || { echo "no Build of the fork branch has passed yet" >&2; exit 1; }
+          fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
-          echo "sha=$(jq -r '.[0].headSha' run.json)" >> "$GITHUB_OUTPUT"
-          echo "players of run $id, commit $(jq -r '.[0].headSha' run.json)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=fork-$(date -u +%Y.%m.%d)-${sha:0:7}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.run.outputs.sha }}
+          fetch-depth: 0
+
+      - name: The features since the last release
+        id: feats
+        run: |
+          git fetch --tags --quiet origin
+          last=$(git describe --tags --abbrev=0 --match 'fork-*' HEAD 2>/dev/null || true)
+          # the first release counts from the official main this fork follows
+          range=${last:+$last..HEAD}
+          range=${range:-origin/main..HEAD}
+          git log --format=%s "$range" | grep -E '^(feat[(:!]|Merge (branch .)?feat/)' > feats.txt || true
+          echo "since ${last:-the start}: $(wc -l < feats.txt) features"
+          cat feats.txt
+          if [ -s feats.txt ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Called by build.yml, the run is still going and its artifacts come
+      # through download-artifact; a dispatch downloads a finished run's.
+      - name: This run's artifacts
+        if: steps.feats.outputs.publish == 'true' && github.event_name != 'workflow_dispatch'
+        uses: actions/download-artifact@v6
+        with:
+          path: dl
 
       - name: Download the players
+        if: steps.feats.outputs.publish == 'true'
         run: |
           mkdir players
-          # artifact name -> file name in the release
+          # artifact name -> file name in the release; the -export builds are
+          # the ones without PRO
           while read -r artifact name; do
-            gh run download "${{ steps.run.outputs.id }}" -R "$GITHUB_REPOSITORY" -n "$artifact" -D "dl/$artifact"
+            [ -d "dl/$artifact" ] || gh run download "${{ steps.run.outputs.id }}" -R "$GITHUB_REPOSITORY" -n "$artifact" -D "dl/$artifact"
             case "$artifact" in
               tic80-android) cp dl/$artifact/tic80.apk "players/$name.apk" ;;
               *) (cd "dl/$artifact" && zip -qr "../../players/$name.zip" .) ;;
             esac
           done <<'LIST'
-          tic80-windows tic80-fork-windows
-          tic80-linux tic80-fork-linux
-          tic80-linux-arm64 tic80-fork-linux-arm64
-          tic80-macos tic80-fork-macos-intel
-          tic80-macos-arm64 tic80-fork-macos-arm64
+          tic80-windows-export tic80-fork-windows
+          tic80-linux-export tic80-fork-linux
+          tic80-linux-arm64-export tic80-fork-linux-arm64
+          tic80-macos-export tic80-fork-macos-intel
+          tic80-macos-arm64-export tic80-fork-macos-arm64
           tic80-html tic80-fork-html
           tic80-android tic80-fork-android
           LIST
           ls -la players
 
       - name: Publish
+        if: steps.feats.outputs.publish == 'true'
         run: |
+          tag=${{ steps.run.outputs.tag }}
           sha=${{ steps.run.outputs.sha }}
-          cat > notes.md <<NOTES
-          Players of this fork of TIC-80, built from commit $sha of the fork branch.
-
+          {
+            echo "Players of this fork of TIC-80, from commit $sha of the fork branch."
+            echo
+            if [ -s feats.txt ]; then
+              echo "New since the last release:"
+              echo
+              sed 's/^/- /' feats.txt
+              echo
+            fi
+            cat <<'NOTES'
           They run what the official TIC-80 does not: carts with several files in
-          different languages, Lua 5.5 (\`-- lua: 5.5\`) and TypeScript (\`// script: ts\`).
+          different languages, Lua 5.5 (`-- lua: 5.5`) and TypeScript (`// script: ts`).
           A cart that only uses what the official one has runs on both.
 
-          - Windows, Linux and macOS: unzip and run \`tic80\`. They are not signed:
+          - Windows, Linux and macOS: unzip and run `tic80`. They are not signed:
             Windows and macOS ask before opening them.
           - Android: the APK installs next to the official app (its id is
             com.nesbox.tic.fork). Its key changes with each build, so an update
             needs the old one uninstalled.
           - html: the web player, for a site of your own.
           NOTES
-          gh release create "$TAG" players/* -R "$GITHUB_REPOSITORY" --target "$sha" \
-            --prerelease --title "TIC-80 fork $TAG" --notes-file notes.md
+          } > notes.md
+          gh release create "$tag" players/* -R "$GITHUB_REPOSITORY" --target "$sha" \
+            --prerelease --title "TIC-80 fork $tag" --notes-file notes.md

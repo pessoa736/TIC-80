@@ -8,7 +8,9 @@ on:
   # A branch with no pull request yet still builds on demand, through the
   # dispatch below, and the release path comes in through `workflow_call`.
   push:
-    branches: [main]
+    # fork: this fork's branch builds on every push, and a build that passes
+    # with a new feature in it becomes a pre-release (fork-release.yml).
+    branches: [main, fork]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -130,6 +132,18 @@ jobs:
           cd build
           cmake -G "Visual Studio 17 2022" -DCMAKE_BUILD_TYPE=Release -DBUILD_PRO=On -DBUILD_WITH_ALL=ON ..
           cmake --build . --config Release --parallel
+
+      # This fork keeps its PRO build out of the releases: a day as an
+      # artifact, to be copied into a private Drive by hand.
+      - name: Deploy Pro
+        if: github.ref == 'refs/heads/fork'
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: "tic80-windows-pro"
+          retention-days: 1
+          path: |
+            build/bin/tic80.exe
 
       # The universal stub: every free export asks for /export/<ver>/<system>,
       # with no language suffix. It keeps its editors, as it did in 1.1 — a
@@ -292,6 +306,18 @@ jobs:
           cmake -G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release -DUSE_GLES2=ON -DBUILD_PRO=On -DBUILD_WITH_ALL=ON ..
           cmake --build . --parallel
 
+      # This fork keeps its PRO build out of the releases: a day as an
+      # artifact, to be copied into a private Drive by hand.
+      - name: Deploy Pro
+        if: github.ref == 'refs/heads/fork'
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: "tic80-linux-pro"
+          retention-days: 1
+          path: |
+            build/bin/tic80
+
       # No build here: the universal stub is the binary the Build step kept
       # aside — the same configuration, and building it again was a full engine
       # build for a byte-identical result.
@@ -445,6 +471,18 @@ jobs:
           cd build
           cmake -G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release -DUSE_GLES2=ON -DBUILD_PRO=On -DBUILD_WITH_ALL=ON ..
           cmake --build . --parallel
+
+      # This fork keeps its PRO build out of the releases: a day as an
+      # artifact, to be copied into a private Drive by hand.
+      - name: Deploy Pro
+        if: github.ref == 'refs/heads/fork'
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: "tic80-linux-arm64-pro"
+          retention-days: 1
+          path: |
+            build/bin/tic80
 
       # No build here: the universal stub is the binary the Build step kept
       # aside — the same configuration, and building it again was a full engine
@@ -713,6 +751,18 @@ jobs:
           cmake -G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_BUILD_TYPE=Release -DBUILD_PRO=On -DBUILD_WITH_ALL=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ..
           cmake --build . --parallel 3
 
+      # This fork keeps its PRO build out of the releases: a day as an
+      # artifact, to be copied into a private Drive by hand.
+      - name: Deploy Pro
+        if: github.ref == 'refs/heads/fork'
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: "tic80-macos-arm64-pro"
+          retention-days: 1
+          path: |
+            build/bin/tic80
+
       # No build here: the universal stub is the binary the Build step kept
       # aside — the same configuration, and building it again was a full engine
       # build for a byte-identical result.
@@ -864,6 +914,18 @@ jobs:
           fi
           cmake -G Ninja $launcher -DCMAKE_BUILD_TYPE=Release -DBUILD_PRO=On -DBUILD_WITH_ALL=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ..
           cmake --build . --parallel
+
+      # This fork keeps its PRO build out of the releases: a day as an
+      # artifact, to be copied into a private Drive by hand.
+      - name: Deploy Pro
+        if: github.ref == 'refs/heads/fork'
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: "tic80-macos-pro"
+          retention-days: 1
+          path: |
+            build/bin/tic80
 
       # No build here: the universal stub is the binary the Build step kept
       # aside — the same configuration, and building it again was a full engine
@@ -1905,3 +1967,57 @@ jobs:
           if-no-files-found: error
           name: "tic80-html-webgpu"
           path: build/players-webgpu/*
+
+  # === This fork's features, on every desktop platform ===
+  # checks.yml runs the tests on Linux x64 only. The fork's features (Lua 5.5,
+  # TypeScript, several files in one cart, the cart as a tree) run here on
+  # each desktop platform the players ship for, and a release waits for them.
+  # The consoles, the Pi and the web build them above; they have no runner
+  # that runs the tests.
+  fork-tests:
+    if: github.ref == 'refs/heads/fork'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: 2.6
+
+      - name: Build the tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            generator=(-G "Visual Studio 17 2022")
+          else
+            command -v ninja >/dev/null || { [ "$RUNNER_OS" = "macOS" ] && brew install ninja || sudo apt-get install -y ninja-build; }
+            generator=(-G Ninja)
+          fi
+          cmake -B build-tests "${generator[@]}" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_STATIC=ON -DBUILD_WITH_ALL=ON -DBUILD_SOKOL=OFF -DBUILD_SDL=OFF -DBUILD_TESTS=ON
+          cmake --build build-tests --config Release --parallel 4 --target \
+            lua-test lua55-test js-test ts-test multi-test cartree-test api-conformance
+
+      - name: Run them
+        shell: bash
+        run: |
+          ctest --test-dir build-tests -C Release --output-on-failure \
+            -R '^(lua-test|lua55-test|js-test|ts-test|multi-test|cartree-test|api-conformance)$'
+
+  # === This fork's pre-release ===
+  # Every platform built: a push to fork with a new feature in it publishes
+  # the players (fork-release.yml).
+  fork-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fork'
+    needs: [fork-tests, windows, linux, linux-arm64, linux-arm64-gles, nintendo-3ds, nintendo-switch, macos-arm64, macos, sdl-windows, sdl-linux, sdl-macos, sdl-android, android, rpi-baremetal, rpi2-baremetal, rpi3-baremetal, rpi4-baremetal, html, html-webgpu]
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/fork-release.yml
