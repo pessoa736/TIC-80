@@ -471,7 +471,10 @@ Decididas em 20 de dezembro:
 - **O LuaRocks sai do plano.**
 - **O repositório se chama `TIC-80`.** O nome igual ao do oficial deve consertar o CI de 3DS e Switch, que procura uma pasta com esse nome.
 
-Ainda abertas:
+- **Os clocks são 3,58 MHz para a CPU e 10,7 MHz para a vVPU** (21/12), os números do Super Nintendo e do Super FX.
+- **O fork terá um app OAuth no GitHub** (21/12), para o login com código. Quem registra é você, na sua conta, com o *device flow* ligado. Até lá, o login é por token.
+- **A correção do `require` fica só no fork** (21/12).
 
-1. **Os clocks: 3,58 MHz para a CPU e 10,7 MHz para a vVPU?** Minha sugestão: sim. Os 7,6 MHz do Mega Drive dariam mais folga, mas fogem do Super Nintendo.
-2. **Registrar um app OAuth do fork no GitHub**, para o login com código. Quem registra é você, na sua conta. Sem ele, o login é por token.
+Ainda aberta:
+
+1. **C como linguagem: interpretado dentro do TIC-80 ou compilado pelo `clang` do PC?** Ver a etapa 14 do [ROADMAP](ROADMAP.md).

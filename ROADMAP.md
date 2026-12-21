@@ -22,6 +22,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [11. io e os do fantasy computer](#11-io-e-os-só-do-fantasy-computer-fork) | Pronto no `fork` (Lua) | Não |
 | [12. Rhai](#12-rhai-fork) | Protótipo rodou | Pouco provável |
 | [13. Help](#13-help) | Em cada etapa e no fim | – |
+| [14. C](#14-c-fork) | Escolhendo o caminho | Não |
 
 "Protótipo rodou" quer dizer que a parte arriscada funcionou em teste, num código que ainda não foi publicado.
 
@@ -294,12 +295,33 @@ Cada etapa já atualiza o `help` da sua parte. No fim, uma revisão no `main` co
 
 **Pronto quando** tudo o que o fork acrescenta aparece no `help`.
 
+### 14. C (`fork`)
+
+Pedido em 21 de dezembro. Há dois caminhos, e dá para ter os dois:
+
+- **Interpretado dentro do TIC-80**, com a [PicoC](https://github.com/jpoirier/picoc) (licença BSD de 3 cláusulas, cerca de 3.500 linhas de C). Roda em todo lugar, celular e web inclusive, sem instalar nada. Dela sai o que chega à máquina (arquivos do `stdio`, `system`). É um C quase completo e mais lento que o Lua (a medir); a PicoC não recebe commit desde 2022.
+- **Compilado pelo `clang` do PC para WASM**, como o Rust da etapa 7, e usando a mesma máquina: hash da fonte, compilador chamado sem shell, saída no console, chunk binário. É C de verdade e rápido, e o cart exportado roda em qualquer TIC-80. Só compila no PC com `clang` e `wasm-ld`; no celular, o cart roda o WASM que veio junto.
+
+- [ ] Escolher o caminho
+- [ ] `-- script: c` e a API num `tic80.h`
+- [ ] Erro com a linha certa do cart
+- [ ] Help: `script: c`
+
+**Pronto quando** um cart em C desenha na tela e chama um arquivo Lua com `require`.
+
+## Decisões tomadas
+
+| Decisão | Resposta |
+| --- | --- |
+| Clocks de 3,58 MHz para a CPU e 10,7 MHz para a vVPU? | Sim (21/12), os números do Super Nintendo e do Super FX |
+| Registrar o app OAuth do fork no GitHub? | Sim (21/12): você registra na sua conta, com o *device flow* ligado, e o *Client ID* entra no fork. Até lá, o login é por token |
+| A correção do `require` que não lê o disco vai para o oficial? | Não (21/12): fica só no fork |
+
 ## Decisões em aberto
 
-| Decisão | Sugestão |
+| Decisão | Opções |
 | --- | --- |
-| Clocks de 3,58 MHz para a CPU e 10,7 MHz para a vVPU? | Sim, os números do Super Nintendo e do Super FX |
-| Registrar o app OAuth do fork no GitHub? | Sim; sem ele, o login é só por token |
+| C como linguagem: interpretado dentro do TIC-80 ou compilado pelo `clang` do PC? | Ver a etapa 14 |
 
 ## Antes de abrir um PR no oficial
 
