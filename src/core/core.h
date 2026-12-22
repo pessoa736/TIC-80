@@ -213,6 +213,18 @@ typedef struct
     // main file's VM is currentVM between calls (vms.c).
     struct tic_vms* vms;
 
+    // The old console's clock, for a cart with a "clock: 3.58" line: the
+    // cycles a frame may use (0 runs free), what this one used, and what the
+    // frames before used beyond theirs, which the next ones pay by skipping
+    // their TIC (core.c, tic_core_clock_*).
+    struct
+    {
+        u64 budget;
+        u64 used;
+        u64 owed;
+        u64 skipped; // TICs skipped since the cart started
+    } clock;
+
     struct
     {
         struct blip_t* left;
@@ -287,6 +299,17 @@ void tic_core_vms_close(tic_core* core);
 
 // The file of the cart with that name, NULL for the main one or none.
 const tic_cart_file* tic_core_find_file(tic_mem* memory, const char* name);
+
+// The clock of old consoles: the vCPU of the Super Nintendo, 3.58 MHz.
+#define TIC_CLOCK_DEFAULT "3.58"
+
+// The cycles a frame has at a clock in MHz, 0 for no clock (none, not a
+// number, or not from 0.01 to 1000).
+u64 tic_core_clock_budget(const char* mhz);
+
+// The language counts cycles for the clock: the Lua family, JS and
+// TypeScript, for now.
+bool tic_core_clock_counted(const tic_script* script);
 
 // The text of any file of the running cart, the main one too ("main.lua"),
 // by its name with the extension; NULL when there is none. It lives as long

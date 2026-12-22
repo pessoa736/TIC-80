@@ -1999,6 +1999,26 @@ void luaapi_open(lua_State* lua)
     lua_pop(lua, 1);
 }
 
+// The clock of old consoles (core.h): an instruction of the VM is a cycle.
+enum
+{
+    LUA_CLOCK_STEP = 128,
+};
+
+static char ClockKey;
+
+static void clockHook(lua_State* lua, lua_Debug* ar)
+{
+    (void)ar;
+
+    lua_rawgetp(lua, LUA_REGISTRYINDEX, &ClockKey);
+    tic_core* core = lua_touserdata(lua, -1);
+    lua_pop(lua, 1);
+
+    if(core)
+        core->clock.used += LUA_CLOCK_STEP;
+}
+
 void luaapi_init(tic_core* core)
 {
     static const struct
@@ -2021,6 +2041,16 @@ void luaapi_init(tic_core* core)
 
     registerLuaFunction(core, lua_dofile, "dofile");
     registerLuaFunction(core, lua_loadfile, "loadfile");
+
+    // the clock: every LUA_CLOCK_STEP instructions are as many cycles
+    if(core->clock.budget)
+    {
+        lua_State* lua = core->currentVM;
+
+        lua_pushlightuserdata(lua, core);
+        lua_rawsetp(lua, LUA_REGISTRYINDEX, &ClockKey);
+        lua_sethook(lua, clockHook, LUA_MASKCOUNT, LUA_CLOCK_STEP);
+    }
 }
 
 void luaapi_close(tic_mem* tic)

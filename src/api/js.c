@@ -1752,6 +1752,23 @@ static void initRequire(JSContext* ctx, JSValueConst global)
         JS_FreeValue(ctx, data[i]);
 }
 
+// The clock of old consoles (core.h): QuickJS asks this every 10000 of its
+// checks, at loop turns and calls. A turn of a counting loop is two checks
+// and two Lua instructions, so a check is a cycle, measured in multi-test.
+enum
+{
+    JS_CLOCK_STEP = 10000,
+};
+
+static int jsClockInterrupt(JSRuntime* rt, void* opaque)
+{
+    (void)rt;
+    ((tic_core*)opaque)->clock.used += JS_CLOCK_STEP;
+
+    // a clock slows the cart down, it never stops it
+    return 0;
+}
+
 static bool initJavascript(tic_mem* tic, const char* code)
 {
     closeJavascript(tic);
@@ -1763,6 +1780,9 @@ static bool initJavascript(tic_mem* tic, const char* code)
     JSContext* ctx = JS_NewContext(rt);
 
     tic_core* core = (tic_core*)tic;
+
+    if(core->clock.budget)
+        JS_SetInterruptHandler(rt, jsClockInterrupt, core);
     core->currentVM = ctx;
     JS_SetContextOpaque(ctx, core);
 

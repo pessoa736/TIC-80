@@ -513,6 +513,17 @@ void tic_core_tick(tic_mem* tic, tic_tick_data* data)
 
             data->start = data->counter(core->data->data);
 
+            core->clock.budget = tic_core_clock_budget(tic_tool_metatag(code, "clock", config->singleComment));
+            core->clock.used = core->clock.owed = core->clock.skipped = 0;
+
+            if(core->clock.budget && !tic_core_clock_counted(config))
+            {
+                char text[128];
+                snprintf(text, sizeof text, "clock: %s counts no cycles yet, so this cart runs free\n", config->name);
+                data->trace(data->data, text, tic_color_yellow);
+                core->clock.budget = 0;
+            }
+
             // vms.c hands a binary language its binary section
             done = tic_init_vm(core, code, config);
         }
@@ -549,12 +560,58 @@ void tic_core_tick(tic_mem* tic, tic_tick_data* data)
             core->state.tick = config->tick;
             core->state.callback = config->callback;
             core->state.initialized = true;
+
+            // loading and BOOT are free
+            core->clock.used = 0;
         }
         else
             return;
     }
 
+    if(core->clock.budget)
+    {
+        // the last frame, its scanlines and border too: what it used beyond
+        // its cycles, the next frames pay
+        if(core->clock.used > core->clock.budget)
+            core->clock.owed += core->clock.used - core->clock.budget;
+
+        core->clock.used = 0;
+
+        // slowdown, as on the Super Nintendo: the screen stays, nothing stops
+        if(core->clock.owed)
+        {
+            core->clock.owed = core->clock.owed > core->clock.budget ? core->clock.owed - core->clock.budget : 0;
+            core->clock.skipped++;
+            return;
+        }
+    }
+
     core->state.tick(tic);
+}
+
+u64 tic_core_clock_budget(const char* mhz)
+{
+    if(!mhz || !*mhz)
+        return 0;
+
+    char* end = NULL;
+    const double value = strtod(mhz, &end);
+
+    if(end == mhz || *end || !(value >= 0.01 && value <= 1000))
+        return 0;
+
+    return (u64)(value * 1000000.0 / TIC80_FRAMERATE + 0.5);
+}
+
+bool tic_core_clock_counted(const tic_script* script)
+{
+    static const char* const Counted[] = {"lua", "lua55", "fennel", "moon", "yue", "js", "ts"};
+
+    for(size_t i = 0; script && i < COUNT_OF(Counted); i++)
+        if(strcmp(script->name, Counted[i]) == 0)
+            return true;
+
+    return false;
 }
 
 bool tic_core_script_ready(tic_mem* memory)

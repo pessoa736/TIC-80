@@ -492,6 +492,84 @@ static void testCartIo(tic_mem* tic, const char* version)
     printf("cart io %s ok\n", *version ? "5.5" : "5.3");
 }
 
+// The clock: a frame over its cycles makes the next ones skip TIC.
+static void testClock(tic_mem* tic)
+{
+    static tic_tick_data data = {
+        .error = onError,
+        .trace = onTrace,
+        .counter = onCounter,
+        .freq = onFreq,
+    };
+
+    tic_core* core = (tic_core*)tic;
+
+    assert(tic_core_clock_budget("3.58") == 59667);
+    assert(tic_core_clock_budget("") == 0 && tic_core_clock_budget("fast") == 0 && tic_core_clock_budget("0") == 0);
+
+    // a tenth of the default: about 6000 instructions a frame; TIC uses many
+    // more on its first frame, then very few
+    Trace[0] = Error[0] = '\0';
+    tic_api_reset(tic);
+    snprintf(tic->cart.code.data, sizeof tic->cart.code.data, "%s",
+             "-- script: lua\n"
+             "-- clock: 0.358\n"
+             "n = 0\n"
+             "function TIC()\n"
+             "  n = n + 1\n"
+             "  if n == 1 then local s = 0 for i = 1, 30000 do s = s + i end end\n"
+             "end\n");
+    tic->cart.lang = 0;
+
+    for(s32 i = 0; i < 20 && !*Error; i++)
+        tic_core_tick(tic, &data);
+
+    assert(!*Error);
+    assert(core->clock.budget == 5967);
+
+    // the heavy frame took some frames after it
+    const u64 skipped = core->clock.skipped;
+    assert(skipped >= 5 && skipped <= 30);
+
+    // without the line, nothing is skipped
+    run(tic, "-- script: lua\nfunction TIC() local s = 0 for i = 1, 30000 do s = s + i end end\n");
+    for(s32 i = 0; i < 5; i++)
+        tic_core_tick(tic, &data);
+    assert(core->clock.budget == 0 && core->clock.skipped == 0);
+
+    // JS and TypeScript slow down at the same point
+    static const char* const Scripts[] = {"js", "ts"};
+
+    for(s32 k = 0; k < 2; k++)
+    {
+        char code[512];
+        snprintf(code, sizeof code,
+                 "// script: %s\n"
+                 "// clock: 0.358\n"
+                 "let n = 0;\n"
+                 "function TIC() { n++; if(n == 1) { let s = 0; for(let i = 1; i <= 30000; i++) s += i; } }\n",
+                 Scripts[k]);
+        run(tic, code);
+
+        for(s32 i = 0; i < 20 && !*Error; i++)
+            tic_core_tick(tic, &data);
+
+        assert(!*Error);
+        assert(core->clock.budget == 5967);
+
+        // within a few frames of Lua's
+        const u64 js = core->clock.skipped;
+        assert(js + 4 >= skipped && js <= skipped + 4);
+        printf("clock %s ok (%u frames skipped)\n", Scripts[k], (unsigned)js);
+    }
+
+    // a language that counts no cycles runs free, and says so
+    run(tic, "-- script: wasm\n-- clock: 3.58\n");
+    assert(core->clock.budget == 0 && strstr(Trace, "runs free"));
+
+    printf("clock ok (%u frames skipped)\n", (unsigned)skipped);
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -523,6 +601,7 @@ int main(void)
     testDataFiles(tic);
     testCartIo(tic, "");
     testCartIo(tic, "-- lua: 5.5\n");
+    testClock(tic);
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif

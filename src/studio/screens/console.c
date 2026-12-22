@@ -150,9 +150,10 @@ static const struct SpecRow
         {"SPRITES", "256 8x8 tiles and 256 8x8 sprites."},
         {"MAP", "240x136 cells, 1920x1088 pixels."},
         {"SOUND", "4 channels with configurable waveforms."},
+        {"CODE", "64KB of $LANG_NAMES$."},
         {
-            "CODE",
-            "64KB of $LANG_NAMES$.",
+            "CLOCK",
+            "3.58 MHz with a \"clock: 3.58\" line: a VM instruction is a cycle, 59667 a frame; a frame over them makes the next ones skip TIC.",
         },
 };
 
@@ -1419,6 +1420,32 @@ static void onLoadCommand(Console* console)
     }
 }
 
+// A new cart of this fork keeps the pace of an old console: a
+// "clock: 3.58" line after its script line, in the languages that count.
+static void addClockLine(tic_cartridge* cart, const tic_script* script)
+{
+    char* code = cart->code.data;
+
+    if(!script || !tic_core_clock_counted(script) || *tic_tool_metatag(code, "clock", script->singleComment))
+        return;
+
+    char line[64], tag[64];
+    snprintf(line, sizeof line, "%s clock: %s\n", script->singleComment, TIC_CLOCK_DEFAULT);
+    snprintf(tag, sizeof tag, "%s script:", script->singleComment);
+
+    char* at = strstr(code, tag);
+    at = at ? strchr(at, '\n') : NULL;
+    at = at ? at + 1 : code;
+
+    const size_t length = strlen(code), size = strlen(line);
+
+    if(length + size >= sizeof cart->code.data)
+        return;
+
+    memmove(at + size, at, length - (size_t)(at - code) + 1);
+    memcpy(at, line, size);
+}
+
 static void loadDemo(Console* console, const tic_script* script)
 {
     s32 size = 0;
@@ -1427,6 +1454,7 @@ static void loadDemo(Console* console, const tic_script* script)
     if(data)
     {
         tic_cart_load(&console->tic->cart, data, size);
+        addClockLine(&console->tic->cart, script);
         tic_api_reset(console->tic);
 
         free(data);
