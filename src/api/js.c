@@ -1654,7 +1654,7 @@ static JSValue js_require(JSContext* ctx, JSValueConst this_val, int argc, JSVal
     else if(!file)
         result = JS_ThrowReferenceError(ctx, "the cart has no file '%s'", name);
     else if(!file->script)
-        result = JS_ThrowTypeError(ctx, "'%s' is a data file: it is read, not run", name);
+        result = JS_ThrowTypeError(ctx, "'%s' is a data file: it is read with readFile, not run", name);
     else if(file->script == core->currentScript)
     {
         // the wrapper sits on the file's first line, which is a blank one
@@ -1739,8 +1739,30 @@ static JSValue js_require(JSContext* ctx, JSValueConst this_val, int argc, JSVal
     return result;
 }
 
+// readFile(name): the text of a file of the cart, its name with the
+// extension ("levels.txt"), or undefined. Nothing of the real machine: the
+// cart's own files only, read-only, as Lua's io.
+static JSValue js_readFile(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
+{
+    (void)this_val;
+
+    tic_core* core = getCore(ctx);
+    const char* name = argc ? JS_ToCString(ctx, argv[0]) : NULL;
+
+    if(!name)
+        return JS_ThrowTypeError(ctx, "readFile takes the name of a file of the cart");
+
+    s32 size = 0;
+    const char* text = core->files.read((tic_mem*)core, name, &size);
+    JS_FreeCString(ctx, name);
+
+    return text ? JS_NewStringLen(ctx, text, (size_t)size) : JS_UNDEFINED;
+}
+
 static void initRequire(JSContext* ctx, JSValueConst global)
 {
+    JS_SetPropertyStr(ctx, global, "readFile", JS_NewCFunction(ctx, js_readFile, "readFile", 1));
+
     JSValue data[] = {
         JS_Eval(ctx, ProxyMaker, sizeof ProxyMaker - 1, "<require>", JS_EVAL_TYPE_GLOBAL),
         JS_NewObject(ctx),

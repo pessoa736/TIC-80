@@ -5062,6 +5062,7 @@ static void onHelp_files(Console* console)
               "\n"
               "read takes \"l\" \"L\" \"n\" \"a\" or a count; seek and lines too.\n"
               "They are read-only. os has time, clock, date and difftime only.\n"
+              "In JS and TypeScript, readFile(\"levels.txt\") gives the text.\n"
               "\n"
               "C (// script: c, and .c and .h files) is compiled to WASM by\n"
               "the clang of the PC when the cart runs and its C changed: it\n"

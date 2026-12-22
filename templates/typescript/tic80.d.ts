@@ -98,6 +98,9 @@ declare function sync(mask?: number, bank?: number, tocart?: boolean): void;
 
 // system
 declare function trace(message: unknown, color?: Color): void;
+
+/** This fork: the text of a file of the cart, by its name with the extension ("levels.txt"), or undefined. */
+declare function readFile(name: string): string | undefined;
 /** Milliseconds since the cart started. */
 declare function time(): number;
 /** Seconds since 1 January 1970. */

@@ -570,6 +570,33 @@ static void testClock(tic_mem* tic)
     printf("clock ok (%u frames skipped)\n", (unsigned)skipped);
 }
 
+// JS and TypeScript read the cart's own files with readFile.
+static void testJsReadFile(tic_mem* tic)
+{
+    static const char* const Scripts[] = {"js", "ts"};
+
+    for(s32 k = 0; k < 2; k++)
+    {
+        char code[512];
+        snprintf(code, sizeof code,
+                 "// script: %s\n"
+                 "trace(readFile('levels.txt').split('\\n')[1]);\n"
+                 "trace(String(readFile('nope.txt')));\n"
+                 "trace(readFile('main.%s').split('\\n')[0]);\n"
+                 "function TIC() {}\n"
+                 "// @@@ file: levels.txt\n"
+                 "title\n"
+                 "3,4\n",
+                 Scripts[k], Scripts[k]);
+        run(tic, code);
+        char expected[128];
+        snprintf(expected, sizeof expected, "3,4\nundefined\n// script: %s\n", Scripts[k]);
+        expect(expected);
+    }
+
+    puts("js readFile ok");
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -602,6 +629,7 @@ int main(void)
     testCartIo(tic, "");
     testCartIo(tic, "-- lua: 5.5\n");
     testClock(tic);
+    testJsReadFile(tic);
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif
