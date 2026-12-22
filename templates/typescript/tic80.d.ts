@@ -107,3 +107,55 @@ declare function time(): number;
 declare function tstamp(): number;
 declare function exit(): void;
 declare function reset(): void;
+
+/**
+ * This fork's vVPU: count vectors of dim floats, in its own 64 KB RAM. A vector is a batch of one,
+ * a matrix a batch whose vectors are its rows. N is the dimension, for reading the code.
+ */
+declare class Vec<N extends number = number> {
+    constructor(...components: number[]);
+    constructor(components: number[] | number[][]);
+    /** count vectors of dim components, each filled with fill. */
+    static batch<D extends number = number>(count: number, dim: D, ...fill: number[]): Vec<D>;
+
+    readonly count: number;
+    readonly dim: N;
+    /** The batch's floats, in the vVPU RAM. */
+    readonly data: Float32Array;
+    x: number;
+    y: number;
+    z: number;
+    w: number;
+
+    add(b: Vec<N> | Vec<1> | number): Vec<N>;
+    sub(b: Vec<N> | Vec<1> | number): Vec<N>;
+    mul(b: Vec<N> | Vec<1> | number): Vec<N>;
+    div(b: Vec<N> | Vec<1> | number): Vec<N>;
+    min(b: Vec<N> | Vec<1> | number): Vec<N>;
+    max(b: Vec<N> | Vec<1> | number): Vec<N>;
+    neg(): Vec<N>;
+    floor(): Vec<N>;
+    copy(): Vec<N>;
+    norm(): Vec<N>;
+
+    /** In place: this += v * k. */
+    madd(v: Vec<N>, k?: number): this;
+    /** In place: this += (to - this) * t. */
+    lerp(to: Vec<N>, t: number): this;
+    /** In place: every component into [0, size). */
+    wrap(...size: number[]): this;
+    wrap(size: Vec<N>): this;
+    clamp(lo: number | Vec<N>, hi: number | Vec<N>): this;
+
+    /** A number for one vector, a Vec of dim 1 for a batch. */
+    dot(b: Vec<N>): number;
+    dist(b: Vec<N>): number;
+    len(): number;
+    cross(b: Vec<N>): N extends 2 ? number : Vec<3>;
+    mat<K extends number>(m: Vec<K>): Vec<K>;
+
+    /** A component of a vector, or a vector of a batch. */
+    get(i: number): number | Vec<N>;
+    set(i: number, value: number | Vec<N>): this;
+    toString(): string;
+}

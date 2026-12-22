@@ -1759,6 +1759,682 @@ static JSValue js_readFile(JSContext* ctx, JSValueConst this_val, int argc, JSVa
     return text ? JS_NewStringLen(ctx, text, (size_t)size) : JS_UNDEFINED;
 }
 
+// The vVPU (core/vpu.h): new Vec(1, 2, 3), new Vec([[1, 2], [3, 4]]),
+// Vec.batch(count, dim, ...fill). JS has no operators of its own for it, so
+// a.add(b).mul(2); data is a Float32Array over the batch, in the vVPU RAM.
+// A batch goes when QuickJS collects its Vec.
+
+typedef struct
+{
+    tic_vpu_batch batch;
+} JsVec;
+
+static JSClassID VecClass;
+
+static void vecFinalize(JSRuntime* rt, JSValueConst value)
+{
+    JsVec* vec = JS_GetOpaque(value, VecClass);
+    tic_core* core = JS_GetRuntimeOpaque(rt);
+
+    if(vec)
+    {
+        if(core)
+            core->vpu.api.free(core, &vec->batch);
+
+        js_free_rt(rt, vec);
+    }
+}
+
+static JsVec* toJsVec(JSValueConst value)
+{
+    return JS_GetOpaque(value, VecClass);
+}
+
+static JSValue newJsVec(JSContext* ctx, s32 count, s32 dim, JsVec** out)
+{
+    tic_core* core = getCore(ctx);
+    JsVec* vec = js_mallocz(ctx, sizeof(JsVec));
+
+    if(!vec)
+        return JS_EXCEPTION;
+
+    if(!core->vpu.api.alloc(core, count, dim, &vec->batch))
+    {
+        js_free(ctx, vec);
+        return count < 1 || dim < 1 ? JS_ThrowRangeError(ctx, "a vector needs a size")
+                                    : JS_ThrowRangeError(ctx, "the vVPU RAM is full (64 KB)");
+    }
+
+    JSValue obj = JS_NewObjectClass(ctx, VecClass);
+
+    if(JS_IsException(obj))
+    {
+        core->vpu.api.free(core, &vec->batch);
+        js_free(ctx, vec);
+        return obj;
+    }
+
+    JS_SetOpaque(obj, vec);
+    *out = vec;
+    return obj;
+}
+
+static float* jsVecData(JSContext* ctx, JsVec* vec)
+{
+    tic_core* core = getCore(ctx);
+    return core->vpu.api.data(core, &vec->batch);
+}
+
+// a Vec, or a number as a batch of one of dim 1 to free
+static bool jsBatch(JSContext* ctx, JSValueConst value, tic_vpu_batch* batch, bool* temporary)
+{
+    JsVec* vec = toJsVec(value);
+    *temporary = !vec;
+
+    if(vec)
+    {
+        *batch = vec->batch;
+        return true;
+    }
+
+    double number;
+
+    if(JS_ToFloat64(ctx, &number, value))
+        return false;
+
+    tic_core* core = getCore(ctx);
+
+    if(!core->vpu.api.alloc(core, 1, 1, batch))
+    {
+        JS_ThrowRangeError(ctx, "the vVPU RAM is full (64 KB)");
+        return false;
+    }
+
+    *core->vpu.api.data(core, batch) = (float)number;
+    return true;
+}
+
+static bool jsShape(JSContext* ctx, const tic_vpu_batch* a, const tic_vpu_batch* b, s32* count, s32* dim)
+{
+    if(!(a->count == b->count || a->count == 1 || b->count == 1) || !(a->dim == b->dim || a->dim == 1 || b->dim == 1))
+    {
+        JS_ThrowTypeError(ctx, "vectors of %dx%d and %dx%d don't go together", a->count, a->dim, b->count, b->dim);
+        return false;
+    }
+
+    *count = a->count > b->count ? a->count : b->count;
+    *dim = a->dim > b->dim ? a->dim : b->dim;
+    return true;
+}
+
+static JSValue js_vec_arith(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic)
+{
+    tic_core* core = getCore(ctx);
+    JsVec* a = toJsVec(this_val);
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    tic_vpu_batch b;
+    bool temporary;
+
+    if(!jsBatch(ctx, argc ? argv[0] : JS_UNDEFINED, &b, &temporary))
+        return JS_EXCEPTION;
+
+    s32 count, dim;
+    JsVec* out = NULL;
+    JSValue result = jsShape(ctx, &a->batch, &b, &count, &dim) ? newJsVec(ctx, count, dim, &out) : JS_EXCEPTION;
+
+    if(out)
+        core->vpu.api.op2(core, (tic_vpu_op)magic, &out->batch, &a->batch, &b);
+
+    if(temporary)
+        core->vpu.api.free(core, &b);
+
+    return result;
+}
+
+enum
+{
+    VEC_NEG,
+    VEC_FLOOR,
+    VEC_COPY,
+    VEC_NORM,
+};
+
+static JSValue js_vec_unary(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic)
+{
+    (void)argc;
+    (void)argv;
+
+    tic_core* core = getCore(ctx);
+    JsVec* a = toJsVec(this_val);
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    JsVec* out = NULL;
+    JSValue result = newJsVec(ctx, a->batch.count, a->batch.dim, &out);
+
+    if(out)
+        switch(magic)
+        {
+            case VEC_NEG: core->vpu.api.neg(core, &out->batch, &a->batch); break;
+            case VEC_FLOOR: core->vpu.api.floor(core, &out->batch, &a->batch); break;
+            case VEC_NORM: core->vpu.api.normalize(core, &out->batch, &a->batch); break;
+            default:
+                memcpy(jsVecData(ctx, out), jsVecData(ctx, a), sizeof(float) * a->batch.count * a->batch.dim);
+                break;
+        }
+
+    return result;
+}
+
+static JSValue js_vec_madd(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic)
+{
+    tic_core* core = getCore(ctx);
+    JsVec* a = toJsVec(this_val);
+    JsVec* b = argc ? toJsVec(argv[0]) : NULL;
+
+    if(!a || !b)
+        return JS_ThrowTypeError(ctx, "it takes a Vec");
+
+    double k = 1;
+
+    if(argc > 1 && JS_ToFloat64(ctx, &k, argv[1]))
+        return JS_EXCEPTION;
+
+    if(magic)
+        core->vpu.api.lerp(core, &a->batch, &b->batch, (float)k);
+    else
+        core->vpu.api.madd(core, &a->batch, &b->batch, (float)k);
+
+    return JS_DupValue(ctx, this_val);
+}
+
+// a Vec, or numbers from index on, as a batch to free
+static bool jsArgs(JSContext* ctx, int argc, JSValueConst* argv, s32 index, s32 last, tic_vpu_batch* batch, bool* temporary)
+{
+    if(index < argc && toJsVec(argv[index]))
+        return jsBatch(ctx, argv[index], batch, temporary);
+
+    const s32 dim = MAX(MIN(last, argc - 1) - index + 1, 1);
+    tic_core* core = getCore(ctx);
+    *temporary = true;
+
+    if(!core->vpu.api.alloc(core, 1, dim, batch))
+    {
+        JS_ThrowRangeError(ctx, "the vVPU RAM is full (64 KB)");
+        return false;
+    }
+
+    float* data = core->vpu.api.data(core, batch);
+
+    for(s32 j = 0; j < dim; j++)
+    {
+        double value = 0;
+
+        if(index + j < argc && JS_ToFloat64(ctx, &value, argv[index + j]))
+        {
+            core->vpu.api.free(core, batch);
+            return false;
+        }
+
+        data[j] = (float)value;
+    }
+
+    return true;
+}
+
+static JSValue js_vec_wrap(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
+{
+    tic_core* core = getCore(ctx);
+    JsVec* a = toJsVec(this_val);
+    tic_vpu_batch size;
+    bool temporary;
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    if(!jsArgs(ctx, argc, argv, 0, argc - 1, &size, &temporary))
+        return JS_EXCEPTION;
+
+    core->vpu.api.wrap(core, &a->batch, &size);
+
+    if(temporary)
+        core->vpu.api.free(core, &size);
+
+    return JS_DupValue(ctx, this_val);
+}
+
+static JSValue js_vec_clamp(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
+{
+    tic_core* core = getCore(ctx);
+    JsVec* a = toJsVec(this_val);
+    tic_vpu_batch lo, hi;
+    bool tmpLo, tmpHi;
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    if(!jsArgs(ctx, argc, argv, 0, 0, &lo, &tmpLo))
+        return JS_EXCEPTION;
+
+    if(!jsArgs(ctx, argc, argv, 1, 1, &hi, &tmpHi))
+    {
+        if(tmpLo)
+            core->vpu.api.free(core, &lo);
+        return JS_EXCEPTION;
+    }
+
+    core->vpu.api.clamp(core, &a->batch, &lo, &hi);
+
+    if(tmpLo)
+        core->vpu.api.free(core, &lo);
+    if(tmpHi)
+        core->vpu.api.free(core, &hi);
+
+    return JS_DupValue(ctx, this_val);
+}
+
+enum
+{
+    VEC_DOT,
+    VEC_DIST,
+    VEC_LEN,
+    VEC_CROSS,
+    VEC_MAT,
+};
+
+// one number for one vector, a Vec of dim 1 for a batch
+static JSValue jsScalars(JSContext* ctx, JSValue result, JsVec* out)
+{
+    if(out && out->batch.count == 1)
+    {
+        const float value = jsVecData(ctx, out)[0];
+        JS_FreeValue(ctx, result);
+        return JS_NewFloat64(ctx, value);
+    }
+
+    return result;
+}
+
+static JSValue js_vec_geometry(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic)
+{
+    tic_core* core = getCore(ctx);
+    JsVec* a = toJsVec(this_val);
+    JsVec* b = argc ? toJsVec(argv[0]) : NULL;
+    JsVec* out = NULL;
+    s32 count = a ? a->batch.count : 0, dim = 0;
+
+    if(!a || (magic != VEC_LEN && !b))
+        return JS_ThrowTypeError(ctx, "it takes a Vec");
+
+    if(b && magic != VEC_MAT && !jsShape(ctx, &a->batch, &b->batch, &count, &dim))
+        return JS_EXCEPTION;
+
+    switch(magic)
+    {
+        case VEC_DOT:
+        {
+            JSValue result = newJsVec(ctx, count, 1, &out);
+            if(out) core->vpu.api.dot(core, &out->batch, &a->batch, &b->batch);
+            return jsScalars(ctx, result, out);
+        }
+        case VEC_DIST:
+        {
+            JSValue result = newJsVec(ctx, count, 1, &out);
+            if(out) core->vpu.api.distance(core, &out->batch, &a->batch, &b->batch);
+            return jsScalars(ctx, result, out);
+        }
+        case VEC_LEN:
+        {
+            JSValue result = newJsVec(ctx, count, 1, &out);
+            if(out) core->vpu.api.length(core, &out->batch, &a->batch);
+            return jsScalars(ctx, result, out);
+        }
+        case VEC_CROSS:
+        {
+            if(dim < 2 || dim > 3)
+                return JS_ThrowTypeError(ctx, "cross takes 2D or 3D vectors");
+
+            JSValue result = newJsVec(ctx, count, dim == 2 ? 1 : 3, &out);
+            if(out) core->vpu.api.cross(core, &out->batch, &a->batch, &b->batch);
+            return dim == 2 ? jsScalars(ctx, result, out) : result;
+        }
+        default:
+        {
+            if(b->batch.count != a->batch.dim)
+                return JS_ThrowTypeError(ctx, "a matrix for vectors of %d needs %d rows", a->batch.dim, a->batch.dim);
+
+            JSValue result = newJsVec(ctx, a->batch.count, b->batch.dim, &out);
+            if(out) core->vpu.api.matmul(core, &out->batch, &a->batch, &b->batch);
+            return result;
+        }
+    }
+}
+
+// x, y, z, w
+static JSValue js_vec_component(JSContext* ctx, JSValueConst this_val, int magic)
+{
+    JsVec* a = toJsVec(this_val);
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    if(a->batch.count != 1)
+        return JS_ThrowTypeError(ctx, "a batch has no x: take one of its vectors, b.get(i)");
+
+    return magic < a->batch.dim ? JS_NewFloat64(ctx, jsVecData(ctx, a)[magic]) : JS_UNDEFINED;
+}
+
+static JSValue js_vec_set_component(JSContext* ctx, JSValueConst this_val, JSValueConst value, int magic)
+{
+    JsVec* a = toJsVec(this_val);
+    double number;
+
+    if(!a || a->batch.count != 1 || magic >= a->batch.dim)
+        return JS_ThrowTypeError(ctx, "the vector has no such component");
+
+    if(JS_ToFloat64(ctx, &number, value))
+        return JS_EXCEPTION;
+
+    jsVecData(ctx, a)[magic] = (float)number;
+    return JS_UNDEFINED;
+}
+
+enum
+{
+    VEC_COUNT,
+    VEC_DIM,
+    VEC_DATA,
+};
+
+static JSValue js_vec_info(JSContext* ctx, JSValueConst this_val, int magic)
+{
+    JsVec* a = toJsVec(this_val);
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    if(magic == VEC_COUNT)
+        return JS_NewInt32(ctx, a->batch.count);
+
+    if(magic == VEC_DIM)
+        return JS_NewInt32(ctx, a->batch.dim);
+
+    // a Float32Array over the batch, its memory the vVPU's
+    const size_t size = sizeof(float) * (size_t)a->batch.count * (size_t)a->batch.dim;
+    JSValue buffer = JS_NewArrayBuffer(ctx, (uint8_t*)jsVecData(ctx, a), size, 0, NULL, NULL, false);
+
+    if(JS_IsException(buffer))
+        return buffer;
+
+    JSValue args[] = {buffer, JS_NewInt32(ctx, 0), JS_NewInt32(ctx, a->batch.count * a->batch.dim)};
+    JSValue array = JS_NewTypedArray(ctx, COUNT_OF(args), args, JS_TYPED_ARRAY_FLOAT32);
+    JS_FreeValue(ctx, buffer);
+    return array;
+}
+
+// get(i): a component of a vector, or a vector of a batch
+static JSValue js_vec_get(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
+{
+    JsVec* a = toJsVec(this_val);
+    int32_t i = 0;
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    if(argc && JS_ToInt32(ctx, &i, argv[0]))
+        return JS_EXCEPTION;
+
+    if(a->batch.count == 1)
+        return i >= 0 && i < a->batch.dim ? JS_NewFloat64(ctx, jsVecData(ctx, a)[i]) : JS_UNDEFINED;
+
+    if(i < 0 || i >= a->batch.count)
+        return JS_UNDEFINED;
+
+    JsVec* out = NULL;
+    JSValue result = newJsVec(ctx, 1, a->batch.dim, &out);
+
+    if(out)
+        memcpy(jsVecData(ctx, out), jsVecData(ctx, a) + i * a->batch.dim, sizeof(float) * a->batch.dim);
+
+    return result;
+}
+
+// set(i, value): a component, or a vector of a batch
+static JSValue js_vec_set(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
+{
+    JsVec* a = toJsVec(this_val);
+    int32_t i = 0;
+
+    if(!a || argc < 2 || JS_ToInt32(ctx, &i, argv[0]))
+        return JS_ThrowTypeError(ctx, "set takes an index and a value");
+
+    if(a->batch.count == 1)
+    {
+        double value;
+
+        if(i < 0 || i >= a->batch.dim || JS_ToFloat64(ctx, &value, argv[1]))
+            return JS_ThrowRangeError(ctx, "the vector has no component %d", i);
+
+        jsVecData(ctx, a)[i] = (float)value;
+    }
+    else
+    {
+        JsVec* row = toJsVec(argv[1]);
+
+        if(i < 0 || i >= a->batch.count || !row || row->batch.count != 1 || row->batch.dim != a->batch.dim)
+            return JS_ThrowRangeError(ctx, "a batch's vector takes a vector of %d", a->batch.dim);
+
+        memcpy(jsVecData(ctx, a) + i * a->batch.dim, jsVecData(ctx, row), sizeof(float) * a->batch.dim);
+    }
+
+    return JS_DupValue(ctx, this_val);
+}
+
+static JSValue js_vec_tostring(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
+{
+    (void)argc;
+    (void)argv;
+
+    JsVec* a = toJsVec(this_val);
+    char text[256];
+
+    if(!a)
+        return JS_ThrowTypeError(ctx, "not a Vec");
+
+    if(a->batch.count > 1)
+        snprintf(text, sizeof text, "Vec batch %dx%d", a->batch.count, a->batch.dim);
+    else
+    {
+        size_t used = (size_t)snprintf(text, sizeof text, "Vec(");
+        const float* data = jsVecData(ctx, a);
+
+        for(s32 j = 0; j < a->batch.dim && used < sizeof text - 16; j++)
+            used += (size_t)snprintf(text + used, sizeof text - used, j ? ", %g" : "%g", data[j]);
+
+        snprintf(text + used, sizeof text - used, ")");
+    }
+
+    return JS_NewString(ctx, text);
+}
+
+static bool fillFrom(JSContext* ctx, JSValueConst list, float* data, s32 count)
+{
+    for(s32 j = 0; j < count; j++)
+    {
+        JSValue item = JS_GetPropertyUint32(ctx, list, (uint32_t)j);
+        double value = 0;
+        const int failed = JS_ToFloat64(ctx, &value, item);
+        JS_FreeValue(ctx, item);
+
+        if(failed)
+            return false;
+
+        data[j] = (float)value;
+    }
+
+    return true;
+}
+
+static s32 lengthOf(JSContext* ctx, JSValueConst list)
+{
+    int64_t length = 0;
+    JS_GetLength(ctx, list, &length);
+    return (s32)length;
+}
+
+// new Vec(1, 2), new Vec([1, 2]), new Vec([[1, 2], [3, 4]])
+static JSValue js_vec_ctor(JSContext* ctx, JSValueConst new_target, int argc, JSValueConst* argv)
+{
+    (void)new_target;
+
+    JsVec* out = NULL;
+
+    if(argc == 1 && JS_IsArray(argv[0]))
+    {
+        const s32 count = lengthOf(ctx, argv[0]);
+        JSValue first = JS_GetPropertyUint32(ctx, argv[0], 0);
+        const bool rows = JS_IsArray(first);
+        const s32 dim = rows ? lengthOf(ctx, first) : count;
+        JS_FreeValue(ctx, first);
+
+        JSValue result = newJsVec(ctx, rows ? count : 1, dim, &out);
+
+        if(!out)
+            return result;
+
+        float* data = jsVecData(ctx, out);
+
+        for(s32 i = 0; i < (rows ? count : 1); i++)
+        {
+            JSValue row = rows ? JS_GetPropertyUint32(ctx, argv[0], (uint32_t)i) : JS_DupValue(ctx, argv[0]);
+            const bool ok = fillFrom(ctx, row, data + i * dim, dim);
+            JS_FreeValue(ctx, row);
+
+            if(!ok)
+            {
+                JS_FreeValue(ctx, result);
+                return JS_EXCEPTION;
+            }
+        }
+
+        return result;
+    }
+
+    JSValue result = newJsVec(ctx, 1, argc, &out);
+
+    if(!out)
+        return result;
+
+    float* data = jsVecData(ctx, out);
+
+    for(s32 j = 0; j < argc; j++)
+    {
+        double value;
+
+        if(JS_ToFloat64(ctx, &value, argv[j]))
+        {
+            JS_FreeValue(ctx, result);
+            return JS_EXCEPTION;
+        }
+
+        data[j] = (float)value;
+    }
+
+    return result;
+}
+
+// Vec.batch(count, dim, ...fill)
+static JSValue js_vec_batch(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
+{
+    (void)this_val;
+
+    int32_t count = 0, dim = 0;
+
+    if(argc < 2 || JS_ToInt32(ctx, &count, argv[0]) || JS_ToInt32(ctx, &dim, argv[1]))
+        return JS_ThrowTypeError(ctx, "Vec.batch takes a count and a dim");
+
+    JsVec* out = NULL;
+    JSValue result = newJsVec(ctx, count, dim, &out);
+
+    if(!out)
+        return result;
+
+    float* data = jsVecData(ctx, out);
+
+    for(s32 j = 0; j < dim && j + 2 < argc; j++)
+    {
+        double value;
+
+        if(JS_ToFloat64(ctx, &value, argv[j + 2]))
+        {
+            JS_FreeValue(ctx, result);
+            return JS_EXCEPTION;
+        }
+
+        for(s32 i = 0; i < count; i++)
+            data[i * dim + j] = (float)value;
+    }
+
+    return result;
+}
+
+static const JSCFunctionListEntry VecMethods[] =
+    {
+        JS_CFUNC_MAGIC_DEF("add", 1, js_vec_arith, TIC_VPU_ADD),
+        JS_CFUNC_MAGIC_DEF("sub", 1, js_vec_arith, TIC_VPU_SUB),
+        JS_CFUNC_MAGIC_DEF("mul", 1, js_vec_arith, TIC_VPU_MUL),
+        JS_CFUNC_MAGIC_DEF("div", 1, js_vec_arith, TIC_VPU_DIV),
+        JS_CFUNC_MAGIC_DEF("min", 1, js_vec_arith, TIC_VPU_MIN),
+        JS_CFUNC_MAGIC_DEF("max", 1, js_vec_arith, TIC_VPU_MAX),
+        JS_CFUNC_MAGIC_DEF("neg", 0, js_vec_unary, VEC_NEG),
+        JS_CFUNC_MAGIC_DEF("floor", 0, js_vec_unary, VEC_FLOOR),
+        JS_CFUNC_MAGIC_DEF("copy", 0, js_vec_unary, VEC_COPY),
+        JS_CFUNC_MAGIC_DEF("norm", 0, js_vec_unary, VEC_NORM),
+        JS_CFUNC_MAGIC_DEF("madd", 2, js_vec_madd, 0),
+        JS_CFUNC_MAGIC_DEF("lerp", 2, js_vec_madd, 1),
+        JS_CFUNC_DEF("wrap", 2, js_vec_wrap),
+        JS_CFUNC_DEF("clamp", 2, js_vec_clamp),
+        JS_CFUNC_MAGIC_DEF("dot", 1, js_vec_geometry, VEC_DOT),
+        JS_CFUNC_MAGIC_DEF("dist", 1, js_vec_geometry, VEC_DIST),
+        JS_CFUNC_MAGIC_DEF("len", 0, js_vec_geometry, VEC_LEN),
+        JS_CFUNC_MAGIC_DEF("cross", 1, js_vec_geometry, VEC_CROSS),
+        JS_CFUNC_MAGIC_DEF("mat", 1, js_vec_geometry, VEC_MAT),
+        JS_CFUNC_DEF("get", 1, js_vec_get),
+        JS_CFUNC_DEF("set", 2, js_vec_set),
+        JS_CFUNC_DEF("toString", 0, js_vec_tostring),
+        JS_CGETSET_MAGIC_DEF("x", js_vec_component, js_vec_set_component, 0),
+        JS_CGETSET_MAGIC_DEF("y", js_vec_component, js_vec_set_component, 1),
+        JS_CGETSET_MAGIC_DEF("z", js_vec_component, js_vec_set_component, 2),
+        JS_CGETSET_MAGIC_DEF("w", js_vec_component, js_vec_set_component, 3),
+        JS_CGETSET_MAGIC_DEF("count", js_vec_info, NULL, VEC_COUNT),
+        JS_CGETSET_MAGIC_DEF("dim", js_vec_info, NULL, VEC_DIM),
+        JS_CGETSET_MAGIC_DEF("data", js_vec_info, NULL, VEC_DATA),
+};
+
+static void initVec(JSContext* ctx, JSValueConst global)
+{
+    JSRuntime* rt = JS_GetRuntime(ctx);
+    JS_SetRuntimeOpaque(rt, getCore(ctx));
+
+    JS_NewClassID(rt, &VecClass);
+
+    const JSClassDef def = {.class_name = "Vec", .finalizer = vecFinalize};
+    JS_NewClass(rt, VecClass, &def);
+
+    JSValue proto = JS_NewObject(ctx);
+    JS_SetPropertyFunctionList(ctx, proto, VecMethods, COUNT_OF(VecMethods));
+    JS_SetClassProto(ctx, VecClass, proto);
+
+    JSValue ctor = JS_NewCFunction2(ctx, js_vec_ctor, "Vec", 0, JS_CFUNC_constructor, 0);
+    JS_SetConstructor(ctx, ctor, proto);
+    JS_SetPropertyStr(ctx, ctor, "batch", JS_NewCFunction(ctx, js_vec_batch, "batch", 2));
+    JS_SetPropertyStr(ctx, global, "Vec", ctor);
+}
+
 static void initRequire(JSContext* ctx, JSValueConst global)
 {
     JS_SetPropertyStr(ctx, global, "readFile", JS_NewCFunction(ctx, js_readFile, "readFile", 1));
@@ -1823,6 +2499,7 @@ static bool initJavascript(tic_mem* tic, const char* code)
 #undef API_FUNC_DEF
 
         initRequire(ctx, global);
+        initVec(ctx, global);
 
         JS_FreeValue(ctx, global);
     }

@@ -644,6 +644,48 @@ static void testLuaVec(tic_mem* tic, const char* version)
     printf("lua vec %s ok\n", *version ? "5.5" : "5.3");
 }
 
+// The vVPU in JS and TypeScript: Vec, batches, methods, data.
+static void testJsVec(tic_mem* tic)
+{
+    static const char* const Scripts[] = {"js", "ts"};
+
+    for(s32 k = 0; k < 2; k++)
+    {
+        char code[4096];
+        snprintf(code, sizeof code,
+                 "// script: %s\n"
+                 "const a = new Vec(1, 2), b = new Vec([3, 4]);\n"
+                 "trace(a.add(b) + ' ' + a.mul(2) + ' ' + a.neg() + ' ' + b.div(b));\n"
+                 "trace(a.add(b).x + ' ' + a.add(b).y + ' ' + a.dim + ' ' + a.get(1));\n"
+                 "a.x = 10; trace(a.x + ' ' + a);\n"
+                 "trace(new Vec(3, 4).len() + ' ' + new Vec(1, 0).dot(new Vec(0, 1)) + ' ' + new Vec(1, 0).cross(new Vec(0, 1)));\n"
+                 "trace('' + new Vec(1, 0, 0).cross(new Vec(0, 1, 0)) + ' ' + new Vec(3, 4).mat(new Vec([[0, 1], [-1, 0]])));\n"
+                 "const p = Vec.batch(1000, 2, 120, 68), v = Vec.batch(1000, 2);\n"
+                 "for (let i = 0; i < 1000; i++) v.set(i, new Vec((i + 1) %% 7 - 3, (i + 1) %% 5 - 2));\n"
+                 "for (let f = 0; f < 60; f++) p.madd(v, 1).wrap(240, 136);\n"
+                 "trace(p.count + 'x' + p.dim + ' ' + p.get(0) + ' ' + p.get(999));\n"
+                 "const d = p.data; trace(d.length + ' ' + d[0] + ' ' + d[1]);\n"
+                 "d[0] = 5; trace('' + p.get(0));\n"
+                 "try { p.x; } catch (e) { trace('' + String(e).includes('batch')); }\n"
+                 "let n = 0; try { const big = []; for (;;) { big.push(Vec.batch(1000, 2)); n++; } } catch (e) { trace(String(e).includes('full') + ' ' + (n >= 4)); }\n"
+                 "function TIC() {}\n",
+                 Scripts[k]);
+
+        run(tic, code);
+        expect("Vec(4, 6) Vec(2, 4) Vec(-1, -2) Vec(1, 1)\n"
+               "4 6 2 2\n"
+               "10 Vec(10, 2)\n"
+               "5 0 1\n"
+               "Vec(0, 0, 1) Vec(-4, 3)\n"
+               "1000x2 Vec(0, 8) Vec(60, 84)\n"
+               "2000 0 8\n"
+               "Vec(5, 8)\n"
+               "true\n"
+               "true true\n");
+        printf("%s vec ok\n", Scripts[k]);
+    }
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -679,6 +721,7 @@ int main(void)
     testJsReadFile(tic);
     testLuaVec(tic, "");
     testLuaVec(tic, "-- lua: 5.5\n");
+    testJsVec(tic);
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif
