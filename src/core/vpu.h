@@ -52,6 +52,30 @@ enum
     TIC_VPU_REG_USED = 0,
     TIC_VPU_REG_FREE = 4,
     TIC_VPU_REG_BATCHES = 8,
+
+    // Commands, for a language with peek and poke but no vec: set the
+    // registers after CMD, then write CMD, which runs it and goes back to 0.
+    // Batches are named by offset (16 bits); VALUE is a number in 16.16
+    // fixed point, a whole number times 65536.
+    TIC_VPU_REG_STATUS = 12, // u8, tic_vpu_status
+    TIC_VPU_REG_CMD = 13,    // u8, TIC_VPU_CMD_*
+    TIC_VPU_REG_WHAT = 14,   // u8, tic_vpu_do, for RUN
+    TIC_VPU_REG_OP = 15,     // u8, tic_vpu_op, for RUN's OP and OPK
+    TIC_VPU_REG_DST = 16,    // u16
+    TIC_VPU_REG_A = 18,      // u16
+    TIC_VPU_REG_B = 20,      // u16
+    TIC_VPU_REG_I = 22,      // u16, a vector, or NEW's count
+    TIC_VPU_REG_J = 24,      // u16, a component, or NEW's dim
+    TIC_VPU_REG_VALUE = 28,  // s32, 16.16
+};
+
+enum
+{
+    TIC_VPU_CMD_NEW = 1, // DST = a batch of I vectors of J
+    TIC_VPU_CMD_FREE,    // DST
+    TIC_VPU_CMD_GET,     // VALUE = DST[I][J]
+    TIC_VPU_CMD_SET,     // DST[I][J] = VALUE
+    TIC_VPU_CMD_RUN,     // WHAT with OP, DST, A, B and VALUE as k
 };
 
 // The whole RAM free, as a cart starts.
@@ -98,3 +122,10 @@ void tic_vpu_cycles(tic_core* core, u64 cycles);
 
 // The operations into core->vpu.api, for the bindings.
 void tic_vpu_init_api(tic_core* core);
+
+// dst, a and b are batches by offset; checks they are and that their shapes
+// go together, then does what.
+tic_vpu_status tic_vpu_run(tic_core* core, tic_vpu_do what, s32 op, s32 dst, s32 a, s32 b, float k);
+
+// Runs the command in the registers, when CMD isn't 0.
+void tic_vpu_command(tic_core* core);

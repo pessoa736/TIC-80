@@ -490,11 +490,185 @@ void tic_vpu_matmul(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batc
     tic_vpu_cycles(core, (u64)dst->count * dst->dim * m->count);
 }
 
+tic_vpu_status tic_vpu_run(tic_core* core, tic_vpu_do what, s32 op, s32 dstName, s32 aName, s32 bName, float k)
+{
+    tic_vpu_batch dst, a, b;
+
+    // these take one batch after dst
+    const bool one = what == TIC_VPU_DO_OPK || what == TIC_VPU_DO_MADD || what == TIC_VPU_DO_LERP || what == TIC_VPU_DO_WRAP || what == TIC_VPU_DO_FLOOR || what == TIC_VPU_DO_NORMALIZE || what == TIC_VPU_DO_LENGTH;
+
+    if((u32)what > TIC_VPU_DO_MATMUL)
+        return TIC_VPU_UNKNOWN;
+
+    if(!tic_vpu_batch_at(core, dstName, &dst) || !tic_vpu_batch_at(core, aName, &a))
+        return TIC_VPU_NO_BATCH;
+
+    if(one)
+        b = a;
+    else if(!tic_vpu_batch_at(core, bName, &b))
+        return TIC_VPU_NO_BATCH;
+
+    const s32 dim = dim2(&a, &b);
+    const bool pair = fitsShape(dst.count, a.dim, &a) && fitsShape(dst.count, b.dim, &b);
+    const bool opOk = op >= TIC_VPU_ADD && op <= TIC_VPU_MAX;
+    bool ok = false;
+
+    switch(what)
+    {
+        case TIC_VPU_DO_OP: ok = opOk && tic_vpu_fits(&dst, &a) && tic_vpu_fits(&dst, &b); break;
+        case TIC_VPU_DO_CLAMP: ok = tic_vpu_fits(&dst, &a) && tic_vpu_fits(&dst, &b); break;
+        case TIC_VPU_DO_OPK: ok = opOk && tic_vpu_fits(&dst, &a); break;
+        case TIC_VPU_DO_MADD:
+        case TIC_VPU_DO_LERP:
+        case TIC_VPU_DO_WRAP:
+        case TIC_VPU_DO_FLOOR:
+        case TIC_VPU_DO_NORMALIZE: ok = tic_vpu_fits(&dst, &a); break;
+        case TIC_VPU_DO_LENGTH: ok = dst.dim == 1 && pair; break;
+        case TIC_VPU_DO_DOT:
+        case TIC_VPU_DO_DISTANCE: ok = dst.dim == 1 && dim && pair; break;
+        case TIC_VPU_DO_CROSS: ok = (dst.dim == 3 ? dim == 3 : dst.dim == 1 && dim == 2) && pair; break;
+        case TIC_VPU_DO_MATMUL: ok = b.count == a.dim && dst.dim == b.dim && pair && dstName != aName && dstName != bName; break;
+    }
+
+    if(!ok)
+        return TIC_VPU_SHAPES;
+
+    switch(what)
+    {
+        case TIC_VPU_DO_OP: tic_vpu_op2(core, (tic_vpu_op)op, &dst, &a, &b); break;
+        case TIC_VPU_DO_OPK: tic_vpu_opk(core, (tic_vpu_op)op, &dst, &a, k); break;
+        case TIC_VPU_DO_MADD: tic_vpu_madd(core, &dst, &a, k); break;
+        case TIC_VPU_DO_LERP: tic_vpu_lerp(core, &dst, &a, k); break;
+        case TIC_VPU_DO_WRAP: tic_vpu_wrap(core, &dst, &a); break;
+        case TIC_VPU_DO_CLAMP: tic_vpu_clamp(core, &dst, &a, &b); break;
+        case TIC_VPU_DO_FLOOR: tic_vpu_floor(core, &dst, &a); break;
+        case TIC_VPU_DO_NORMALIZE: tic_vpu_normalize(core, &dst, &a); break;
+        case TIC_VPU_DO_LENGTH: tic_vpu_length(core, &dst, &a); break;
+        case TIC_VPU_DO_DOT: tic_vpu_dot(core, &dst, &a, &b); break;
+        case TIC_VPU_DO_DISTANCE: tic_vpu_distance(core, &dst, &a, &b); break;
+        case TIC_VPU_DO_CROSS: tic_vpu_cross(core, &dst, &a, &b); break;
+        case TIC_VPU_DO_MATMUL: tic_vpu_matmul(core, &dst, &a, &b); break;
+    }
+
+    return TIC_VPU_OK;
+}
+
+static u32 readBytes(tic_core* core, s32 reg, s32 size)
+{
+    const u8* bytes = (u8*)core->vpu.ram + reg;
+    u32 value = 0;
+
+    for(s32 i = 0; i < size; i++)
+        value |= (u32)bytes[i] << (8 * i);
+
+    return value;
+}
+
+static void writeBytes(tic_core* core, s32 reg, u32 value, s32 size)
+{
+    u8* bytes = (u8*)core->vpu.ram + reg;
+
+    for(s32 i = 0; i < size; i++)
+        bytes[i] = (u8)(value >> (8 * i));
+}
+
+// a component of a batch by the registers, NULL with STATUS set for none
+static float* component(tic_core* core, tic_vpu_status* status)
+{
+    tic_vpu_batch batch;
+
+    if(!tic_vpu_batch_at(core, (s32)readBytes(core, TIC_VPU_REG_DST, 2), &batch))
+    {
+        *status = TIC_VPU_NO_BATCH;
+        return NULL;
+    }
+
+    const s32 i = (s32)readBytes(core, TIC_VPU_REG_I, 2), j = (s32)readBytes(core, TIC_VPU_REG_J, 2);
+
+    if(i >= batch.count || j >= batch.dim)
+    {
+        *status = TIC_VPU_INDEX;
+        return NULL;
+    }
+
+    return tic_vpu_data(core, &batch) + i * batch.dim + j;
+}
+
+void tic_vpu_command(tic_core* core)
+{
+    const u32 cmd = readBytes(core, TIC_VPU_REG_CMD, 1);
+    tic_vpu_status status = TIC_VPU_OK;
+
+    if(!cmd)
+        return;
+
+    const s32 value = (s32)readBytes(core, TIC_VPU_REG_VALUE, 4);
+
+    switch(cmd)
+    {
+        case TIC_VPU_CMD_NEW:
+        {
+            tic_vpu_batch batch;
+
+            if(tic_vpu_new(core, (s32)readBytes(core, TIC_VPU_REG_I, 2), (s32)readBytes(core, TIC_VPU_REG_J, 2), &batch))
+                writeBytes(core, TIC_VPU_REG_DST, (u32)batch.offset, 2);
+            else
+            {
+                writeBytes(core, TIC_VPU_REG_DST, 0, 2);
+                status = TIC_VPU_FULL;
+            }
+            break;
+        }
+        case TIC_VPU_CMD_FREE:
+        {
+            tic_vpu_batch batch;
+
+            if(tic_vpu_batch_at(core, (s32)readBytes(core, TIC_VPU_REG_DST, 2), &batch))
+                tic_vpu_free(core, &batch);
+            else
+                status = TIC_VPU_NO_BATCH;
+            break;
+        }
+        case TIC_VPU_CMD_GET:
+        {
+            const float* x = component(core, &status);
+
+            if(x)
+            {
+                const float fixed = *x * 65536.0f;
+                const s32 out = fixed >= 2147483647.0f ? 2147483647 : fixed <= -2147483648.0f ? (s32)-2147483647 - 1
+                                                                                              : (s32)lrintf(fixed);
+                writeBytes(core, TIC_VPU_REG_VALUE, (u32)out, 4);
+            }
+            break;
+        }
+        case TIC_VPU_CMD_SET:
+        {
+            float* x = component(core, &status);
+
+            if(x)
+                *x = (float)value / 65536.0f;
+            break;
+        }
+        case TIC_VPU_CMD_RUN:
+            status = tic_vpu_run(core, (tic_vpu_do)readBytes(core, TIC_VPU_REG_WHAT, 1), (s32)readBytes(core, TIC_VPU_REG_OP, 1),
+                                 (s32)readBytes(core, TIC_VPU_REG_DST, 2), (s32)readBytes(core, TIC_VPU_REG_A, 2),
+                                 (s32)readBytes(core, TIC_VPU_REG_B, 2), (float)value / 65536.0f);
+            break;
+        default:
+            status = TIC_VPU_UNKNOWN;
+    }
+
+    writeBytes(core, TIC_VPU_REG_STATUS, status, 1);
+    writeBytes(core, TIC_VPU_REG_CMD, 0, 1);
+}
+
 void tic_vpu_init_api(tic_core* core)
 {
     core->vpu.api = (tic_vpu_api){
         .alloc = tic_vpu_new,
         .at = tic_vpu_batch_at,
+        .run = tic_vpu_run,
         .free = tic_vpu_free,
         .data = tic_vpu_data,
         .op2 = tic_vpu_op2,

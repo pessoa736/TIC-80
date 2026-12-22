@@ -1279,19 +1279,6 @@ m3ApiRawFunction(wasmtic_mouse)
     if(!(ok))         \
         m3ApiTrap("vVPU batches that don't go together");
 
-// whether b broadcasts into count vectors of dim
-static bool vecFits(s32 count, s32 dim, const tic_vpu_batch* b)
-{
-    return tic_vpu_fits(&(tic_vpu_batch){.count = count, .dim = dim}, b);
-}
-
-// a's and b's widest dim, when the two go together, else 0
-static s32 vecDim2(const tic_vpu_batch* a, const tic_vpu_batch* b)
-{
-    return a->dim == b->dim || b->dim == 1 ? a->dim : a->dim == 1 ? b->dim
-                                                                  : 0;
-}
-
 m3ApiRawFunction(wasmtic_vec_new)
 {
     (void)_ctx;
@@ -1393,23 +1380,37 @@ m3ApiRawFunction(wasmtic_vec_copy)
     m3ApiSuccess();
 }
 
+// a trap for what tic_vpu_run refuses
+static const char* vecTrap(tic_vpu_status status)
+{
+    switch(status)
+    {
+        case TIC_VPU_OK: return NULL;
+        case TIC_VPU_NO_BATCH: return "no such vVPU batch";
+        case TIC_VPU_UNKNOWN: return "no such vVPU operation";
+        default: return "vVPU batches that don't go together";
+    }
+}
+
+#define VEC_RUN(what, op, dst, a, b, k)                                              \
+    {                                                                                \
+        tic_core* core = getWasmCore(runtime);                                       \
+        const char* trap = vecTrap(core->vpu.api.run(core, what, op, dst, a, b, k)); \
+        if(trap)                                                                     \
+            m3ApiTrap(trap);                                                         \
+    }
+
 // vec_op(op, dst, a, b): dst = a op b, by components, a and b broadcast
 m3ApiRawFunction(wasmtic_vec_op)
 {
     (void)_ctx;
     (void)_mem;
     m3ApiGetArg(int32_t, op);
-    m3ApiGetArg(int32_t, dstName);
-    m3ApiGetArg(int32_t, aName);
-    m3ApiGetArg(int32_t, bName);
+    m3ApiGetArg(int32_t, dst);
+    m3ApiGetArg(int32_t, a);
+    m3ApiGetArg(int32_t, b);
 
-    tic_core* core = getWasmCore(runtime);
-    VEC_ARG(dstName, dst);
-    VEC_ARG(aName, a);
-    VEC_ARG(bName, b);
-    VEC_CHECK(op >= TIC_VPU_ADD && op <= TIC_VPU_MAX && tic_vpu_fits(&dst, &a) && tic_vpu_fits(&dst, &b));
-
-    core->vpu.api.op2(core, (tic_vpu_op)op, &dst, &a, &b);
+    VEC_RUN(TIC_VPU_DO_OP, op, dst, a, b, 0);
     m3ApiSuccess();
 }
 
@@ -1419,34 +1420,19 @@ m3ApiRawFunction(wasmtic_vec_opk)
     (void)_ctx;
     (void)_mem;
     m3ApiGetArg(int32_t, op);
-    m3ApiGetArg(int32_t, dstName);
-    m3ApiGetArg(int32_t, aName);
+    m3ApiGetArg(int32_t, dst);
+    m3ApiGetArg(int32_t, a);
     m3ApiGetArg(float, k);
 
-    tic_core* core = getWasmCore(runtime);
-    VEC_ARG(dstName, dst);
-    VEC_ARG(aName, a);
-    VEC_CHECK(op >= TIC_VPU_ADD && op <= TIC_VPU_MAX && tic_vpu_fits(&dst, &a));
-
-    core->vpu.api.opk(core, (tic_vpu_op)op, &dst, &a, k);
+    VEC_RUN(TIC_VPU_DO_OPK, op, dst, a, 0, k);
     m3ApiSuccess();
 }
 
-// what vec_madd and vec_do do, as tic80.h numbers them
-enum
+// tic80.h's what for vec_madd_ and vec_do_: tic_vpu_do from MADD on
+static tic_vpu_do vecWhat(int32_t what)
 {
-    VEC_MADD,
-    VEC_LERP,
-    VEC_WRAP,
-    VEC_CLAMP,
-    VEC_FLOOR,
-    VEC_NORMALIZE,
-    VEC_LENGTH,
-    VEC_DOT,
-    VEC_DISTANCE,
-    VEC_CROSS,
-    VEC_MATMUL,
-};
+    return what >= 0 && what <= TIC_VPU_DO_MATMUL - TIC_VPU_DO_MADD ? (tic_vpu_do)(what + TIC_VPU_DO_MADD) : (tic_vpu_do)-1;
+}
 
 // vec_madd(what, dst, src, k): dst += src * k, or dst moves t = k to src
 m3ApiRawFunction(wasmtic_vec_madd)
@@ -1454,20 +1440,14 @@ m3ApiRawFunction(wasmtic_vec_madd)
     (void)_ctx;
     (void)_mem;
     m3ApiGetArg(int32_t, what);
-    m3ApiGetArg(int32_t, dstName);
-    m3ApiGetArg(int32_t, srcName);
+    m3ApiGetArg(int32_t, dst);
+    m3ApiGetArg(int32_t, src);
     m3ApiGetArg(float, k);
 
-    tic_core* core = getWasmCore(runtime);
-    VEC_ARG(dstName, dst);
-    VEC_ARG(srcName, src);
-    VEC_CHECK((what == VEC_MADD || what == VEC_LERP) && tic_vpu_fits(&dst, &src));
+    if(vecWhat(what) != TIC_VPU_DO_MADD && vecWhat(what) != TIC_VPU_DO_LERP)
+        m3ApiTrap("no such vVPU operation");
 
-    if(what == VEC_LERP)
-        core->vpu.api.lerp(core, &dst, &src, k);
-    else
-        core->vpu.api.madd(core, &dst, &src, k);
-
+    VEC_RUN(vecWhat(what), 0, dst, src, 0, k);
     m3ApiSuccess();
 }
 
@@ -1477,64 +1457,15 @@ m3ApiRawFunction(wasmtic_vec_do)
     (void)_ctx;
     (void)_mem;
     m3ApiGetArg(int32_t, what);
-    m3ApiGetArg(int32_t, dstName);
-    m3ApiGetArg(int32_t, aName);
-    m3ApiGetArg(int32_t, bName);
+    m3ApiGetArg(int32_t, dst);
+    m3ApiGetArg(int32_t, a);
+    m3ApiGetArg(int32_t, b);
 
-    tic_core* core = getWasmCore(runtime);
-    VEC_ARG(dstName, dst);
-    VEC_ARG(aName, a);
-
-    tic_vpu_batch b = a;
-
-    if(what == VEC_CLAMP || what == VEC_DOT || what == VEC_DISTANCE || what == VEC_CROSS || what == VEC_MATMUL)
-        VEC_CHECK(core->vpu.api.at(core, bName, &b));
-
-    const s32 dim = vecDim2(&a, &b);
-    const bool pair = vecFits(dst.count, a.dim, &a) && vecFits(dst.count, b.dim, &b);
-
-    switch(what)
-    {
-        case VEC_WRAP:
-            VEC_CHECK(tic_vpu_fits(&dst, &a));
-            core->vpu.api.wrap(core, &dst, &a);
-            break;
-        case VEC_CLAMP:
-            VEC_CHECK(tic_vpu_fits(&dst, &a) && tic_vpu_fits(&dst, &b));
-            core->vpu.api.clamp(core, &dst, &a, &b);
-            break;
-        case VEC_FLOOR:
-            VEC_CHECK(tic_vpu_fits(&dst, &a));
-            core->vpu.api.floor(core, &dst, &a);
-            break;
-        case VEC_NORMALIZE:
-            VEC_CHECK(tic_vpu_fits(&dst, &a));
-            core->vpu.api.normalize(core, &dst, &a);
-            break;
-        case VEC_LENGTH:
-            VEC_CHECK(dst.dim == 1 && pair);
-            core->vpu.api.length(core, &dst, &a);
-            break;
-        case VEC_DOT:
-        case VEC_DISTANCE:
-            VEC_CHECK(dst.dim == 1 && dim && pair);
-            (what == VEC_DOT ? core->vpu.api.dot : core->vpu.api.distance)(core, &dst, &a, &b);
-            break;
-        case VEC_CROSS:
-            VEC_CHECK((dst.dim == 3 ? dim == 3 : dst.dim == 1 && dim == 2) && pair);
-            core->vpu.api.cross(core, &dst, &a, &b);
-            break;
-        case VEC_MATMUL:
-            VEC_CHECK(b.count == a.dim && dst.dim == b.dim && pair && dst.offset != a.offset && dst.offset != b.offset);
-            core->vpu.api.matmul(core, &dst, &a, &b);
-            break;
-        default:
-            m3ApiTrap("no such vVPU operation");
-    }
-
+    VEC_RUN(vecWhat(what), 0, dst, a, b, 0);
     m3ApiSuccess();
 }
 
+#undef VEC_RUN
 #undef VEC_ARG
 #undef VEC_CHECK
 

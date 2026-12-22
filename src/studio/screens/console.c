@@ -5113,7 +5113,19 @@ static void onHelp_vpu(Console* console)
               "which peek, poke and memcpy reach; its registers give the\n"
               "bytes used, free and the batches. Full, a new one is an\n"
               "error. With a clock line its clock is 10.7 MHz, a component\n"
-              "an operation touches a cycle.");
+              "an operation touches a cycle.\n"
+              "\n"
+              "Any language can drive it by poke, through the registers at\n"
+              "0x18000 (bytes, little endian): +12 STATUS (0 ok, 1 no batch,\n"
+              "2 shapes, 3 full, 4 index, 5 unknown), +13 CMD, +14 WHAT,\n"
+              "+15 OP, +16 DST, +18 A, +20 B, +22 I, +24 J (16 bits each),\n"
+              "+28 VALUE (32 bits, 16.16: a number times 65536). Set them,\n"
+              "then poke CMD: 1 NEW (DST = I vectors of J), 2 FREE DST,\n"
+              "3 GET (VALUE = DST[I][J]), 4 SET (DST[I][J] = VALUE), 5 RUN.\n"
+              "RUN does WHAT: 0 DST = A op B, 1 DST = A op VALUE (OP: 0 add,\n"
+              "1 sub, 2 mul, 3 div, 4 min, 5 max), 2 madd and 3 lerp of A\n"
+              "by VALUE, 4 wrap, 5 clamp A B, 6 floor, 7 normalize, 8 length,\n"
+              "9 dot, 10 distance, 11 cross, 12 matrix: into DST, from A, B.");
 }
 
 static void onHelp_license(Console* console)

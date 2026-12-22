@@ -209,6 +209,7 @@ static bool jsVecArgs(JSContext* ctx, JsApiFunc fn, JSValueConst this_val, s32 a
     // QuickJS gives a function at least as many arguments as it declares
     JSValueConst args[JS_POINT_ARGS];
     s32 count = argc;
+    bool expanded = false;
 
     for(s32 k = 0; k < JS_POINT_ARGS; k++)
         args[k] = k < argc ? argv[k] : JS_UNDEFINED;
@@ -236,6 +237,7 @@ static bool jsVecArgs(JSContext* ctx, JsApiFunc fn, JSValueConst this_val, s32 a
             args[index] = JS_NewFloat64(ctx, data[0]);
             args[index + 1] = JS_NewFloat64(ctx, data[1]);
             count++;
+            expanded = true;
             continue;
         }
 
@@ -268,6 +270,10 @@ static bool jsVecArgs(JSContext* ctx, JsApiFunc fn, JSValueConst this_val, s32 a
         *result = JS_UNDEFINED;
         return true;
     }
+
+    // other objects, such as a colorkey array, are the function's own
+    if(!expanded)
+        return false;
 
     *result = fn(ctx, this_val, count, args);
     return true;

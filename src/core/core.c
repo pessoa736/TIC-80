@@ -150,6 +150,9 @@ void tic_api_poke(tic_mem* memory, s32 address, u8 value, s32 bits)
                 default: vpu[index] = value; break;
             }
 
+            if(index / (BITS_IN_BYTE / bits) == TIC_VPU_REG_CMD)
+                tic_vpu_command((tic_core*)memory);
+
             return;
         }
     }
@@ -220,6 +223,15 @@ static bool inRow(s32 address, s32 size)
     return size >= 0 && address >= 0 && size <= RAM_ROW && address <= RAM_ROW - size;
 }
 
+// a vVPU command, when the bytes written hold its CMD register
+static void vpuCommand(tic_mem* memory, s32 dst, s32 size)
+{
+    const s32 cmd = TIC_VPU_ADDR + TIC_VPU_REG_CMD;
+
+    if(dst <= cmd && cmd < dst + size)
+        tic_vpu_command((tic_core*)memory);
+}
+
 void tic_api_memcpy(tic_mem* memory, s32 dst, s32 src, s32 size)
 {
     s32 bound = sizeof(tic_ram) - size;
@@ -239,6 +251,8 @@ void tic_api_memcpy(tic_mem* memory, s32 dst, s32 src, s32 size)
             const s32 i = back ? size - 1 - n : n;
             *ramByte(memory, dst + i) = *ramByte(memory, src + i);
         }
+
+        vpuCommand(memory, dst, size);
     }
 }
 
@@ -252,8 +266,12 @@ void tic_api_memset(tic_mem* memory, s32 dst, u8 val, s32 size)
         memset(base + dst, val, size);
     }
     else if(inRow(dst, size))
+    {
         for(s32 i = 0; i < size; i++)
             *ramByte(memory, dst + i) = val;
+
+        vpuCommand(memory, dst, size);
+    }
 }
 
 void tic_api_trace(tic_mem* memory, const char* text, u8 color)

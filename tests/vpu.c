@@ -159,6 +159,111 @@ static void testMemory(tic_core* core)
     puts("vpu memory ok");
 }
 
+// a register of the commands, written byte by byte, as a cart would
+static void put(tic_mem* tic, s32 offset, u32 value, s32 size)
+{
+    for(s32 i = 0; i < size; i++)
+        tic_api_poke(tic, TIC_VPU_ADDR + offset + i, (u8)(value >> (8 * i)), 8);
+}
+
+static u32 get(tic_mem* tic, s32 offset, s32 size)
+{
+    u32 value = 0;
+
+    for(s32 i = 0; i < size; i++)
+        value |= (u32)tic_api_peek(tic, TIC_VPU_ADDR + offset + i, 8) << (8 * i);
+
+    return value;
+}
+
+static void command(tic_mem* tic, u8 cmd)
+{
+    put(tic, TIC_VPU_REG_CMD, cmd, 1);
+    assert(get(tic, TIC_VPU_REG_CMD, 1) == 0);
+}
+
+// The commands in the registers, for languages with poke but no vec.
+static void testCommands(tic_core* core)
+{
+    tic_mem* tic = (tic_mem*)core;
+    tic_vpu_reset(core);
+
+    // p = 3 vectors of 2, v = 1 of 2
+    put(tic, TIC_VPU_REG_I, 3, 2);
+    put(tic, TIC_VPU_REG_J, 2, 2);
+    command(tic, TIC_VPU_CMD_NEW);
+    const u32 p = get(tic, TIC_VPU_REG_DST, 2);
+    assert(p && get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_OK);
+
+    put(tic, TIC_VPU_REG_I, 1, 2);
+    command(tic, TIC_VPU_CMD_NEW);
+    const u32 v = get(tic, TIC_VPU_REG_DST, 2);
+
+    // v = (1.5, -2)
+    put(tic, TIC_VPU_REG_I, 0, 2);
+    put(tic, TIC_VPU_REG_J, 0, 2);
+    put(tic, TIC_VPU_REG_VALUE, 3 << 15, 4);
+    command(tic, TIC_VPU_CMD_SET);
+    put(tic, TIC_VPU_REG_J, 1, 2);
+    put(tic, TIC_VPU_REG_VALUE, (u32) - (2 << 16), 4);
+    command(tic, TIC_VPU_CMD_SET);
+
+    // p += v * 2, by memset's write of CMD too
+    put(tic, TIC_VPU_REG_WHAT, TIC_VPU_DO_MADD, 1);
+    put(tic, TIC_VPU_REG_DST, p, 2);
+    put(tic, TIC_VPU_REG_A, v, 2);
+    put(tic, TIC_VPU_REG_VALUE, 2 << 16, 4);
+    tic_api_memset(tic, TIC_VPU_ADDR + TIC_VPU_REG_CMD, TIC_VPU_CMD_RUN, 1);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_OK && get(tic, TIC_VPU_REG_CMD, 1) == 0);
+
+    put(tic, TIC_VPU_REG_I, 2, 2);
+    put(tic, TIC_VPU_REG_J, 1, 2);
+    command(tic, TIC_VPU_CMD_GET);
+    assert((s32)get(tic, TIC_VPU_REG_VALUE, 4) == -(4 << 16));
+
+    // p = p max v, then a batch that isn't, shapes and an index that aren't
+    put(tic, TIC_VPU_REG_WHAT, TIC_VPU_DO_OP, 1);
+    put(tic, TIC_VPU_REG_OP, TIC_VPU_MAX, 1);
+    put(tic, TIC_VPU_REG_B, v, 2);
+    command(tic, TIC_VPU_CMD_RUN);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_OK);
+
+    put(tic, TIC_VPU_REG_B, v + 4, 2);
+    command(tic, TIC_VPU_CMD_RUN);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_NO_BATCH);
+
+    put(tic, TIC_VPU_REG_DST, v, 2);
+    put(tic, TIC_VPU_REG_A, p, 2);
+    put(tic, TIC_VPU_REG_B, p, 2);
+    command(tic, TIC_VPU_CMD_RUN);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_SHAPES);
+
+    put(tic, TIC_VPU_REG_I, 1, 2);
+    command(tic, TIC_VPU_CMD_GET);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_INDEX);
+
+    command(tic, 99);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_UNKNOWN);
+
+    put(tic, TIC_VPU_REG_WHAT, 200, 1);
+    command(tic, TIC_VPU_CMD_RUN);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_UNKNOWN);
+
+    // the RAM full, then all freed
+    put(tic, TIC_VPU_REG_I, 1, 2);
+    put(tic, TIC_VPU_REG_J, 60000, 2);
+    command(tic, TIC_VPU_CMD_NEW);
+    assert(get(tic, TIC_VPU_REG_STATUS, 1) == TIC_VPU_FULL && get(tic, TIC_VPU_REG_DST, 2) == 0);
+
+    put(tic, TIC_VPU_REG_DST, p, 2);
+    command(tic, TIC_VPU_CMD_FREE);
+    put(tic, TIC_VPU_REG_DST, v, 2);
+    command(tic, TIC_VPU_CMD_FREE);
+    assert(reg(tic, TIC_VPU_REG_USED) == 0 && reg(tic, TIC_VPU_REG_BATCHES) == 0);
+
+    puts("vpu commands ok");
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -167,6 +272,7 @@ int main(void)
     testAlloc((tic_core*)tic);
     testOps((tic_core*)tic);
     testMemory((tic_core*)tic);
+    testCommands((tic_core*)tic);
 
     tic_core_close(tic);
     puts("vpu tests passed");

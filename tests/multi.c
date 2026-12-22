@@ -631,6 +631,8 @@ static void testLuaVec(tic_mem* tic, const char* version)
              "mset(vec(1, 2), 33) circ(vec.batch(2, 2, 50, 50), 1, 4)\n"
              "trace(pix(3, 4) .. pix(1, 1) .. pix(3, 3) .. pix(2, 10) .. pix(vec(21, 21)) .. mget(1, 2) .. pix(50, 51))\n"
              "trace(tostring(pcall(line, vec{{0, 0}, {1, 1}}, vec(1, 1), 1)) .. ' ' .. tostring(pcall(pix, vec.batch(2, 1), 1)))\n"
+             "local R = 0x18000 poke(R + 22, 2) poke(R + 23, 0) poke(R + 24, 2) poke(R + 25, 0) poke(R + 13, 1)\n"
+             "trace(peek(R + 12) .. ' ' .. peek(R + 13) .. ' ' .. tostring(peek(R + 16) + peek(R + 17) * 256 > 0))\n"
              "function TIC() end\n",
              version);
 
@@ -649,7 +651,8 @@ static void testLuaVec(tic_mem* tic, const char* version)
            "true\n"
            "false true false\n"
            "57796334\n"
-           "false false\n");
+           "false false\n"
+           "0 0 true\n");
 
     printf("lua vec %s ok\n", *version ? "5.5" : "5.3");
 }
@@ -683,6 +686,7 @@ static void testJsVec(tic_mem* tic)
                  "mset(new Vec(1, 2), 33); circ(Vec.batch(2, 2, 50, 50), 1, 4);\n"
                  "trace('' + pix(3, 4) + pix(1, 1) + pix(3, 3) + pix(2, 10) + pix(new Vec(21, 21)) + mget(1, 2) + pix(50, 51));\n"
                  "try { line(new Vec([[0, 0], [1, 1]]), new Vec(1, 1), 1); trace('drew'); } catch (e) { trace('' + String(e).includes('batch')); }\n"
+                 "spr(1, 0, 0, [0, 1]); spr(1, new Vec(8, 8), [0, 1]); map(0, 0, 1, 1, 0, 0, -1, 1, (t) => t); trace('spr');\n"
                  "function TIC() {}\n",
                  Scripts[k]);
 
@@ -699,7 +703,8 @@ static void testJsVec(tic_mem* tic)
                "true true\n"
                "true\n"
                "57796334\n"
-               "true\n");
+               "true\n"
+               "spr\n");
         printf("%s vec ok\n", Scripts[k]);
     }
 }

@@ -200,6 +200,35 @@ typedef enum
     TIC_VPU_MAX,
 } tic_vpu_op;
 
+// What tic_vpu_run does: dst = a op b, dst = a op k, and the rest by name.
+typedef enum
+{
+    TIC_VPU_DO_OP,
+    TIC_VPU_DO_OPK,
+    TIC_VPU_DO_MADD,
+    TIC_VPU_DO_LERP,
+    TIC_VPU_DO_WRAP,
+    TIC_VPU_DO_CLAMP,
+    TIC_VPU_DO_FLOOR,
+    TIC_VPU_DO_NORMALIZE,
+    TIC_VPU_DO_LENGTH,
+    TIC_VPU_DO_DOT,
+    TIC_VPU_DO_DISTANCE,
+    TIC_VPU_DO_CROSS,
+    TIC_VPU_DO_MATMUL,
+} tic_vpu_do;
+
+// How a vVPU command went: its STATUS register.
+typedef enum
+{
+    TIC_VPU_OK,
+    TIC_VPU_NO_BATCH,
+    TIC_VPU_SHAPES,
+    TIC_VPU_FULL,
+    TIC_VPU_INDEX,
+    TIC_VPU_UNKNOWN,
+} tic_vpu_status;
+
 struct tic_core;
 
 // The vVPU's operations (vpu.h) for the bindings, which reach the core
@@ -208,6 +237,7 @@ typedef struct tic_vpu_api
 {
     bool (*alloc)(struct tic_core* core, s32 count, s32 dim, tic_vpu_batch* batch);
     bool (*at)(struct tic_core* core, s32 offset, tic_vpu_batch* batch);
+    tic_vpu_status (*run)(struct tic_core* core, tic_vpu_do what, s32 op, s32 dst, s32 a, s32 b, float k);
     void (*free)(struct tic_core* core, const tic_vpu_batch* batch);
     float* (*data)(struct tic_core* core, const tic_vpu_batch* batch);
     void (*op2)(struct tic_core* core, tic_vpu_op op, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b);
