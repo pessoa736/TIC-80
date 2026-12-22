@@ -328,7 +328,7 @@ Na PicoC, passar uma vez por todos os pixels da tela leva 27 ms, mais que um qua
 - [x] Um arquivo `.c` num cart Lua é chamado com `require`, como o WASM
 - [x] O `export` compila antes e transforma o cart em `wasm`, que o TIC-80 oficial roda
 - [x] Help: `help files`
-- [ ] Compilar sem travar a tela (hoje leva uns décimos de segundo, com a tela parada)
+- [x] Compila sem travar a tela: o console diz que está compilando e o cart roda quando termina
 
 **Pronto quando** um cart em C desenha na tela, e um cart Lua chama um arquivo C com `require`.
 
