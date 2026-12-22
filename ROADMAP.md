@@ -15,7 +15,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | Pronto no `fork` | Não |
 | [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore e git sem tela prontos; falta login e tela | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
-| [8. vVPU](#8-vvpu-fork) | Núcleo, Lua, JS, TypeScript e C prontos no `fork` | Pouco provável |
+| [8. vVPU](#8-vvpu-fork) | Pronta no `fork`, menos o Rust | Pouco provável |
 | [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | vCPU pronta no `fork`; falta a vVPU | Não |
 | [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | Tela do cartão e editor de um arquivo prontos no `fork` | Não |
 | [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
@@ -202,8 +202,8 @@ Operações em C sobre lotes de vetores: `count` vetores de `dim` componentes em
 - [x] C: `Vec` no `tic80.h` (`vec_new`, `vec_madd`, `vec_op`, `vec_read`, `vec_write`...), importações WASM que travam o cart com índice ou formato errado
 - [x] O núcleo recusa formatos que não combinam: antes `madd`, `lerp`, `wrap` e `clamp` em Lua e JS liam além do lote menor
 - [ ] Rust: a mesma API no `tic80.rs` (com a etapa 7)
-- [ ] Comandos pelos registradores, para as linguagens sem a API
-- [ ] Funções de desenho e de mapa aceitam um vetor no lugar de `x, y`
+- [x] Comandos pelos registradores, para as linguagens sem a API: `NEW`, `FREE`, `GET`, `SET` e `RUN` por `poke`, com números em ponto fixo 16.16 e um registrador de `STATUS`
+- [x] Funções de desenho e de mapa aceitam um vetor no lugar de `x, y` (Lua, JS e TS), e um lote desenha em cada vetor: `pix(estrelas, 12)`
 - [x] Help: a área nova em `help ram` e as funções em `help vpu`
 
 **Pronto quando** o mesmo exemplo de partículas roda em Lua, JS, TypeScript e Rust.
