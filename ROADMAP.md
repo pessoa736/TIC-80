@@ -15,7 +15,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | Pronto no `fork` | Não |
 | [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore e git sem tela prontos; falta login e tela | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
-| [8. vVPU](#8-vvpu-fork) | Núcleo, Lua, JS e TypeScript prontos no `fork` | Pouco provável |
+| [8. vVPU](#8-vvpu-fork) | Núcleo, Lua, JS, TypeScript e C prontos no `fork` | Pouco provável |
 | [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | vCPU pronta no `fork`; falta a vVPU | Não |
 | [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | Tela do cartão e editor de um arquivo prontos no `fork` | Não |
 | [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
@@ -199,7 +199,9 @@ Operações em C sobre lotes de vetores: `count` vetores de `dim` componentes em
 - [x] Clock da vVPU de 10,7 MHz junto com o da vCPU: cada componente que uma operação toca é um ciclo
 - [x] Lua 5.3 e 5.5: `vec(1, 2, 3)`, `vec{{...}}`, `vec.batch(n, dim, ...)`, com operadores; o coletor do Lua libera o lote
 - [x] JS e TypeScript: `new Vec(1, 2, 3)`, `Vec.batch(...)`, métodos no lugar dos operadores, `data` como `Float32Array`, e `Vec<N>` no `tic80.d.ts`
-- [ ] C e Rust: a API da vVPU no `tic80.h` e no `tic80.rs`
+- [x] C: `Vec` no `tic80.h` (`vec_new`, `vec_madd`, `vec_op`, `vec_read`, `vec_write`...), importações WASM que travam o cart com índice ou formato errado
+- [x] O núcleo recusa formatos que não combinam: antes `madd`, `lerp`, `wrap` e `clamp` em Lua e JS liam além do lote menor
+- [ ] Rust: a mesma API no `tic80.rs` (com a etapa 7)
 - [ ] Comandos pelos registradores, para as linguagens sem a API
 - [ ] Funções de desenho e de mapa aceitam um vetor no lugar de `x, y`
 - [x] Help: a área nova em `help ram` e as funções em `help vpu`
