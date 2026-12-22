@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "console.h"
+#include "studio/ccompile.h"
 #include "studio/keyboard.h"
 #include "studio/mouse.h"
 #include "studio/ui.h"
@@ -2537,6 +2538,21 @@ static char* joinCodeForExport(Console* console)
 {
     tic_mem* tic = console->tic;
     const char* reason = NULL;
+
+    // a cart with C packs the module of the source it has now
+    if(ccompile_needed(&tic->cart, tic_get_script(tic)))
+    {
+        static char output[16 * 1024];
+
+        if(!ccompile_available())
+            printError(console, "\nwarning: the C changed since its module was made, and there is no clang here");
+        else if(!ccompile_run(&tic->cart, tic_get_script(tic), output, sizeof output))
+        {
+            printError(console, "\nwarning: the C does not compile, its last module is packed\n");
+            printError(console, output);
+        }
+    }
+
     char* flat = tic_core_flatten(tic->cart.code.data, tic_get_script(tic), &reason);
 
     if(reason)
@@ -5018,6 +5034,15 @@ static void onHelp_files(Console* console)
               "\n"
               "read takes \"l\" \"L\" \"n\" \"a\" or a count; seek and lines too.\n"
               "They are read-only. os has time, clock, date and difftime only.\n"
+              "\n"
+              "C (// script: c, and .c and .h files) is compiled to WASM by\n"
+              "the clang of the PC when the cart runs and its C changed: it\n"
+              "needs clang with the wasm32 target and wasm-ld (TIC80_CLANG\n"
+              "names another). The module goes in the cart, so it runs where\n"
+              "there is no clang. #include takes tic80.h, the cart's .h files\n"
+              "and stdint.h-like headers only. tic80.h has the API and a few\n"
+              "C library functions: mem*, strlen, itoa10, sinf, cosf, atan2f.\n"
+              "export joins a C cart into a wasm cart official players run.\n"
               "\n"
               "The code editor shows one file at a time: CTRL+PGUP/PGDN step\n"
               "through them, and ALL FILES in its menu shows the whole code.");

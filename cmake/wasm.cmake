@@ -57,6 +57,15 @@ if(BUILD_WITH_WASM)
         set_target_properties(wasm PROPERTIES PREFIX "")
     else()
         target_compile_definitions(wasm INTERFACE TIC_BUILD_WITH_WASM=1)
+
+        # C runs as WASM: the source in the cart, the module the clang of the
+        # PC compiled in the binary chunk (studio/ccompile.c).
+        option(BUILD_WITH_C "C, compiled to WASM by the PC's clang" ON)
+        message("BUILD_WITH_C: ${BUILD_WITH_C}")
+
+        if(BUILD_WITH_C)
+            target_compile_definitions(wasm PUBLIC TIC_BUILD_WITH_C=1)
+        endif()
     endif()
 
     target_link_libraries(wasm PRIVATE runtime)

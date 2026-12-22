@@ -35,6 +35,7 @@ set(TIC80STUDIO_SRC
     ${TIC80LIB_DIR}/studio/fs.c
     ${TIC80LIB_DIR}/studio/cartree.c
     ${TIC80LIB_DIR}/studio/cartfiles.c
+    ${TIC80LIB_DIR}/studio/ccompile.c
     ${TIC80LIB_DIR}/ext/md5.c
     ${TIC80LIB_DIR}/ext/json.c
     ${TIC80LIB_DIR}/ext/png.c
@@ -108,6 +109,12 @@ target_include_directories(tic80studio
 )
 
 target_link_libraries(tic80studio PUBLIC tic80core PRIVATE zip wave_writer argparse giflib png)
+
+# C: the cart's tic80.h and tic80.c, inside the studio (studio/ccompile.c)
+include(${CMAKE_SOURCE_DIR}/cmake/cembed.cmake)
+tic80_embed_text(${TIC80LIB_DIR}/studio/c/tic80.h ${CMAKE_BINARY_DIR}/c/tic80_h.h Tic80H)
+tic80_embed_text(${TIC80LIB_DIR}/studio/c/tic80.c ${CMAKE_BINARY_DIR}/c/tic80_c.h Tic80C)
+target_include_directories(tic80studio PRIVATE ${CMAKE_BINARY_DIR})
 
 if(USE_NAETT)
     target_compile_definitions(tic80studio PRIVATE USE_NAETT)

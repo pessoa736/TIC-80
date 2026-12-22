@@ -473,7 +473,65 @@ char* tic_core_flatten(const char* code, const tic_script* main, const char** re
 
     char* result = NULL;
 
-    if(vms->count > 1)
+    // C runs as the WASM module the cart carries: an official player runs it
+    // as a wasm cart, with the header of the C file
+    if(vms->count && strcmp(main->name, "c") == 0)
+    {
+        for(s32 i = 1; i < vms->count && !*reason; i++)
+        {
+            const char* name = vms->files[i].fileName;
+            const size_t size = strlen(name);
+            const bool header = size > 2 && strcmp(name + size - 2, ".h") == 0;
+
+            if(!header && vms->files[i].script != main)
+                *reason = vms->files[i].script ? "its files are in more than one language" : "it has data files, which only this fork reads";
+        }
+
+        if(!*reason)
+        {
+            const char* mainCode = vms->files[0].code;
+            const char* header = headerEnd(mainCode, main->singleComment);
+            Text out = {0};
+            bool script = false;
+
+            for(const char* line = mainCode; line < header;)
+            {
+                const char* end = strchr(line, '\n');
+                const char* next = end && end < header ? end + 1 : header;
+                // every header line starts with the comment, after spaces
+                const char* rest = strstr(line, main->singleComment) + strlen(main->singleComment);
+                const char* text = rest;
+
+                while(*text == ' ' || *text == '\t')
+                    text++;
+
+                if(strncmp(text, "script:", 7) == 0)
+                {
+                    puts_(&out, "-- script: wasm\n");
+                    script = true;
+                }
+                else
+                {
+                    puts_(&out, "--");
+                    put(&out, rest, (size_t)(next - rest));
+                }
+
+                line = next;
+            }
+
+            if(!script)
+                puts_(&out, "-- script: wasm\n");
+
+            if(out.failed)
+            {
+                free(out.data);
+                *reason = "out of memory";
+            }
+            else
+                result = out.data;
+        }
+    }
+    else if(vms->count > 1)
     {
         for(s32 i = 1; i < vms->count && !*reason; i++)
             if(!vms->files[i].script)

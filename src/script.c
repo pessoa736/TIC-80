@@ -78,6 +78,10 @@ extern tic_script EXPORT_SCRIPT(Wren);
 extern tic_script EXPORT_SCRIPT(Wasm);
 #endif
 
+#if defined(TIC_BUILD_WITH_C)
+extern tic_script EXPORT_SCRIPT(C);
+#endif
+
 #if defined(TIC_BUILD_WITH_JANET)
 extern tic_script EXPORT_SCRIPT(Janet);
 #endif
@@ -103,6 +107,10 @@ extern tic_script EXPORT_SCRIPT(Gravity);
 static const tic_script* Scripts[MAX_SUPPORTED_LANGS + 1] =
     {
 #if defined(TIC_RUNTIME_STATIC)
+#if defined(TIC_BUILD_WITH_C)
+        &EXPORT_SCRIPT(C),
+#endif
+
 #if defined(TIC_BUILD_WITH_FENNEL)
         &EXPORT_SCRIPT(Fennel),
 #endif
@@ -226,6 +234,10 @@ static struct LangRuntimeVersion LangRuntimeVersions[MAX_SUPPORTED_LANGS + 1] =
 
 #if defined(TIC_BUILD_WITH_WASM)
         {"wasm", TIC_RUNTIME_VERSION_WASM},
+#endif
+
+#if defined(TIC_BUILD_WITH_C)
+        {"c", TIC_RUNTIME_VERSION_WASM},
 #endif
 
 #if defined(TIC_BUILD_WITH_JANET)
@@ -497,7 +509,8 @@ const tic_script* tic_script_for_file(const char* name, s32 size, const tic_scri
 
 bool tic_script_data_file(const char* name, s32 size)
 {
-    static const char* const Data[] = {".txt", ".json", ".csv"};
+    // a C header is compiled with the .c files, never run on its own
+    static const char* const Data[] = {".txt", ".json", ".csv", ".h"};
 
     for(s32 i = 0; i < COUNT_OF(Data); i++)
     {

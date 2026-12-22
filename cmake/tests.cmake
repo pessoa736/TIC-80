@@ -239,6 +239,21 @@ if(BUILD_TESTS)
         target_include_directories(cartfiles-test PRIVATE ${CMAKE_SOURCE_DIR}/src)
         tic80_add_test(cartfiles-test)
 
+        # C: the compiler driver, and, where clang can, carts compiled and run.
+        if(BUILD_WITH_WASM AND BUILD_WITH_C)
+            include(${CMAKE_SOURCE_DIR}/cmake/cembed.cmake)
+            tic80_embed_text(${CMAKE_SOURCE_DIR}/src/studio/c/tic80.h ${CMAKE_BINARY_DIR}/c/tic80_h.h Tic80H)
+            tic80_embed_text(${CMAKE_SOURCE_DIR}/src/studio/c/tic80.c ${CMAKE_BINARY_DIR}/c/tic80_c.h Tic80C)
+            add_executable(ccompile-test
+                ${CMAKE_SOURCE_DIR}/tests/ccompile.c
+                ${CMAKE_SOURCE_DIR}/src/studio/ccompile.c
+                ${CMAKE_SOURCE_DIR}/src/studio/cartfiles.c
+            )
+            target_link_libraries(ccompile-test PRIVATE wasm lua tic80core)
+            target_include_directories(ccompile-test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/studio ${CMAKE_BINARY_DIR})
+            tic80_add_test(ccompile-test)
+        endif()
+
         # The cart screen with a fake host.
         add_executable(card-test
             ${CMAKE_SOURCE_DIR}/tests/card.c
@@ -295,6 +310,8 @@ if(BUILD_TESTS)
     add_executable(console-test
         ${CMAKE_SOURCE_DIR}/tests/console.c
         ${CMAKE_SOURCE_DIR}/src/studio/screens/console.c
+        ${CMAKE_SOURCE_DIR}/src/studio/ccompile.c
+        ${CMAKE_SOURCE_DIR}/src/studio/cartfiles.c
         ${CMAKE_SOURCE_DIR}/src/studio/account.c
         ${CMAKE_SOURCE_DIR}/src/studio/keyboard.c
         ${CMAKE_SOURCE_DIR}/src/studio/mouse.c

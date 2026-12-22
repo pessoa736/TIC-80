@@ -50,6 +50,7 @@ static void drawStudioMenubar(Studio* studio);
 #include "editors/sfx/sfx.h"
 #include "editors/music/music.h"
 #include "editors/card/card.h"
+#include "ccompile.h"
 #include "wave_writer.h"
 #define MSF_GIF_IMPL
 #include "ext/msf_gif.h"
@@ -2091,10 +2092,59 @@ bool studioCartChanged(Studio* studio)
     return memcmp(hash.data, studio->cart.hash.data, sizeof(CartHash)) != 0;
 }
 
+#if defined(BUILD_EDITORS)
+// A cart with C compiles before it runs, when its source changed since its
+// module was made. False when it can't run: the console says why.
+static bool compileC(Studio* studio)
+{
+    tic_mem* tic = studio->tic;
+    const tic_script* script = tic_get_script(tic);
+
+    codeFlush(studio->code);
+
+    if(!ccompile_needed(&tic->cart, script))
+        return true;
+
+    if(!ccompile_available())
+    {
+        if(tic->cart.binary.size)
+        {
+            console_trace(studio->console, "no clang here: the cart runs the module it came with\n", tic_color_yellow);
+            return true;
+        }
+
+        console_error(studio->console, "C needs clang with the wasm32 target and wasm-ld (or TIC80_CLANG)");
+        return false;
+    }
+
+    static char output[16 * 1024];
+
+    if(ccompile_run(&tic->cart, script, output, sizeof output))
+    {
+        if(*output)
+            console_trace(studio->console, output, tic_color_yellow);
+
+        return true;
+    }
+
+    console_error(studio->console, output);
+
+    const s32 line = console_error_line(studio->console);
+    codeSetErrorLine(studio->code, line > 0 ? line - 1 : -1);
+    return false;
+}
+#endif
+
 void runGame(Studio* studio, RunOrigin origin)
 {
 #if defined(BUILD_EDITORS)
     codeSetErrorLine(studio->code, -1);
+
+    if(!compileC(studio))
+    {
+        studioGoto(studio, TIC_CONSOLE_MODE, StudioGoScreen);
+        return;
+    }
 
     if(studio->config->data.fft)
     {

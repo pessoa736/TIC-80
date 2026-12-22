@@ -83,6 +83,7 @@ set(TIC80_TANMATSU_STUDIO_SRCS
     ${TIC80_SRC}/studio/config.c
     ${TIC80_SRC}/studio/fs.c
     ${TIC80_SRC}/studio/cartfiles.c
+    ${TIC80_SRC}/studio/ccompile.c
     ${TIC80_SRC}/ext/history.c
     ${TIC80_SRC}/ext/md5.c
     ${TIC80_SRC}/ext/json.c

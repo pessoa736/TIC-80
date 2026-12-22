@@ -1442,6 +1442,25 @@ static bool initWasm(tic_mem* tic, const char* code)
         return false;
     }
 
+    // A module that uses no memory imports none, and loading it gave the
+    // runtime's memory up: the RAM is the module's memory, so it comes back.
+    if(m3_GetMemory(runtime, NULL, 0) != wasm_ram)
+    {
+        runtime->memory.maxPages = TIC_WASM_PAGE_COUNT;
+        ResizeMemory(runtime, TIC_WASM_PAGE_COUNT);
+        wasm_ram = m3_GetMemory(runtime, NULL, 0);
+
+        if(!wasm_ram)
+        {
+            core->memory.ram = (tic_ram*)low_ram;
+            core->data->error(core->data->data, "Unable to give WASM its memory");
+            return false;
+        }
+
+        memcpy(wasm_ram, low_ram, TIC_RAM_SIZE);
+        core->memory.ram = (tic_ram*)wasm_ram;
+    }
+
     result = linkTicAPI(runtime->modules);
     if(result)
     {
@@ -1745,6 +1764,195 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Wasm) =
         .demo = {DemoRom, sizeof DemoRom, NULL},
         .mark = {MarkRom, sizeof MarkRom, "wasmmark.tic"},
 };
+
+#if defined(TIC_BUILD_WITH_C)
+
+// C: the cart keeps its source, the clang of the PC compiles it to WASM
+// (studio/ccompile.c), and the module in the binary chunk runs here, as a
+// WASM cart does.
+
+static const char* const CKeywords[] =
+    {
+        "auto",
+        "break",
+        "case",
+        "char",
+        "const",
+        "continue",
+        "default",
+        "do",
+        "double",
+        "else",
+        "enum",
+        "extern",
+        "float",
+        "for",
+        "goto",
+        "if",
+        "inline",
+        "int",
+        "long",
+        "register",
+        "restrict",
+        "return",
+        "short",
+        "signed",
+        "sizeof",
+        "static",
+        "struct",
+        "switch",
+        "typedef",
+        "union",
+        "unsigned",
+        "void",
+        "volatile",
+        "while",
+        "bool",
+        "true",
+        "false",
+        "NULL",
+        "_Bool",
+        "_Static_assert",
+        "_Alignas",
+        "_Alignof",
+        "#include",
+        "#define",
+        "#if",
+        "#ifdef",
+        "#ifndef",
+        "#else",
+        "#elif",
+        "#endif",
+        "#undef",
+        "#pragma",
+        "uint8_t",
+        "uint16_t",
+        "uint32_t",
+        "int8_t",
+        "int16_t",
+        "int32_t",
+        "size_t",
+};
+
+// The functions of C source: a line from the first column whose name comes
+// right before a "(", and which is no declaration (";") or directive.
+static const tic_outline_item* getCOutline(const char* code, s32* size)
+{
+    static tic_outline_item* items = NULL;
+
+    free(items);
+    items = NULL;
+    *size = 0;
+
+    for(const char* line = code; *line;)
+    {
+        const char* end = strchr(line, '\n');
+        const char* next = end ? end + 1 : line + strlen(line);
+
+        if(!end)
+            end = next;
+
+        const char* paren = memchr(line, '(', end - line);
+
+        if((isalpha((u8)*line) || *line == '_') && paren && !memchr(line, ';', end - line) && !memchr(line, '=', paren - line))
+        {
+            const char* nameEnd = paren;
+
+            while(nameEnd > line && nameEnd[-1] == ' ')
+                nameEnd--;
+
+            const char* nameStart = nameEnd;
+
+            while(nameStart > line && isalnum_(nameStart[-1]))
+                nameStart--;
+
+            if(nameEnd > nameStart && nameStart > line)
+            {
+                tic_outline_item* grown = realloc(items, (*size + 1) * sizeof(tic_outline_item));
+
+                if(!grown)
+                    break;
+
+                items = grown;
+                items[*size].pos = nameStart;
+                items[*size].size = (s32)(nameEnd - nameStart);
+                (*size)++;
+            }
+        }
+
+        line = next;
+    }
+
+    return items;
+}
+
+// The line of the first error of the compiler's messages: "cart:12:5: error".
+static s32 getCErrorLine(tic_mem* memory, const char* text)
+{
+    (void)memory;
+
+    for(const char* at = strstr(text, "cart:"); at; at = strstr(at + 1, "cart:"))
+    {
+        char* end = NULL;
+        const long line = strtol(at + 5, &end, 10);
+
+        if(end != at + 5 && *end == ':' && line > 0)
+            return (s32)line;
+    }
+
+    return 0;
+}
+
+// The demo: templates/c's, with its sprites, compiled by studio/ccompile.c's
+// options from src/studio/c/cdemo.c; the cart is wasmdemo.tic's with that
+// code and module, written by bin2txt -z.
+static const u8 CDemoRom[] =
+    {
+#include "../build/assets/cdemo.tic.dat"
+};
+
+TIC_EXPORT const tic_script EXPORT_SCRIPT(C) =
+    {
+        .id = 25,
+        .name = "c",
+        .fileExtension = ".c",
+        .projectComment = "//",
+        {
+            .init = initWasm,
+            .close = closeWasm,
+            .tick = callWasmTick,
+            .boot = callWasmBoot,
+
+            .callback =
+                {
+                    .scanline = callWasmScanline,
+                    .border = callWasmBorder,
+                    .menu = callWasmMenu,
+                },
+        },
+
+        .call = callWasm,
+        .getOutline = getCOutline,
+        .errorLine = getCErrorLine,
+        .eval = evalWasm,
+
+        .blockCommentStart = "/*",
+        .blockCommentEnd = "*/",
+        .blockCommentStart2 = NULL,
+        .blockCommentEnd2 = NULL,
+        .blockStringStart = NULL,
+        .blockStringEnd = NULL,
+        .stdStringStartEnd = "\"'",
+        .singleComment = "//",
+
+        .keywords = CKeywords,
+        .keywordsCount = COUNT_OF(CKeywords),
+        .useBinarySection = true,
+
+        .demo = {CDemoRom, sizeof CDemoRom, NULL},
+};
+
+#endif
 
 #if !defined(TIC_RUNTIME_STATIC)
 
