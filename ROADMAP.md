@@ -16,7 +16,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore e git sem tela prontos; falta login e tela | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
 | [8. vVPU](#8-vvpu-fork) | Protótipo rodou | Pouco provável |
-| [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | A começar | Não |
+| [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | vCPU pronta no `fork`; falta a vVPU | Não |
 | [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | Tela do cartão e editor de um arquivo prontos no `fork` | Não |
 | [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
 | [11. io e os do fantasy computer](#11-io-e-os-só-do-fantasy-computer-fork) | Pronto no `fork` (Lua) | Não |
@@ -207,14 +207,16 @@ Operações em C sobre lotes de vetores: `count` vetores de `dim` componentes em
 
 Só neste fork: o oficial [recusou limite de CPU](https://github.com/nesbox/TIC-80/issues/1788). Vale para carts com a linha `-- clock: 3.58`; sem ela, o cart roda solto como no oficial.
 
-- [ ] vCPU de 3,58 MHz, como o Super Nintendo: uma instrução da VM é um ciclo, 59.667 por quadro
-- [ ] Contador do Lua 5.3 e 5.5, que também cobre Fennel, MoonScript e YueScript
-- [ ] Passou do limite, o quadro seguinte é pulado; nada trava nem dá erro
-- [ ] vVPU de 10,7 MHz, como o Super FX: cada conta num componente é um ciclo, 178.333 por quadro
-- [ ] Cart novo nasce com a linha `clock:`
-- [ ] No `main`, quando cada linguagem chegar: Rhai (contador de operações), JS e TypeScript (interrupção do QuickJS) e Rust (contador posto no WASM ao compilar)
-- [ ] Linguagem sem contador ignora a linha, com um aviso no console
-- [ ] Help: os clocks em `help spec`
+- [x] vCPU de 3,58 MHz, como o Super Nintendo: uma instrução da VM é um ciclo, 59.667 por quadro
+- [x] Contador do Lua 5.3 e 5.5, que também cobre Fennel, MoonScript e YueScript (um gancho a cada 128 instruções)
+- [x] Contador do JS e do TypeScript, pela interrupção do QuickJS: cada checagem dele é um ciclo. Medido: um laço de 30 mil voltas pula 10 quadros a 0,358 MHz no Lua, no JS e no TypeScript
+- [x] Passou do limite, o quadro seguinte é pulado; nada trava nem dá erro. Carregar e o `BOOT` não contam
+- [x] Cart novo (`new`) nasce com a linha `clock: 3.58`, nas linguagens que contam
+- [x] Linguagem sem contador ignora a linha, com um aviso no console
+- [x] Help: `help spec`
+- [ ] vVPU de 10,7 MHz, como o Super FX: cada conta num componente é um ciclo, 178.333 por quadro (com a etapa 8)
+- [ ] Rhai (contador de operações), quando ele chegar
+- [ ] Rust e C: um contador posto no WASM ao compilar
 
 **Pronto quando** um cart com a linha fica lento no mesmo ponto em Lua e em TypeScript.
 
