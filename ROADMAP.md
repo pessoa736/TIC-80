@@ -22,7 +22,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [11. io e os do fantasy computer](#11-io-e-os-só-do-fantasy-computer-fork) | Pronto no `fork` (Lua) | Não |
 | [12. Rhai](#12-rhai-fork) | Protótipo rodou | Pouco provável |
 | [13. Help](#13-help) | Em cada etapa e no fim | – |
-| [14. C](#14-c-fork) | Caminho escolhido: compilado pelo `clang` | Não |
+| [14. C](#14-c-fork) | Pronto no `fork` | Não |
 
 "Protótipo rodou" quer dizer que a parte arriscada funcionou em teste, num código que ainda não foi publicado.
 
@@ -176,6 +176,8 @@ Na web, no 3DS, no Switch e no Raspberry Pi sem sistema não há git: a libgit2 
 
 A fonte fica no cart, o `rustc` do PC compila para WASM, e o resultado vai no chunk binário que o TIC-80 já tem.
 
+O C (etapa 14) já fez a parte comum: o hash da fonte no módulo, o compilador chamado sem shell numa pasta temporária, a saída e a linha do erro no console, o `export` como `wasm` (`src/studio/ccompile.c`). O Rust entra pelo mesmo caminho.
+
 - [ ] Ctrl+R compila só se a fonte mudou, comparando o hash
 - [ ] Chamar o `rustc` sem shell e sem travar a tela, com a saída no console
 - [ ] `tic80.rs` com a API, sem cargo
@@ -315,12 +317,18 @@ Medido em 21 de dezembro, neste PC, com os mesmos dois testes em cada linguagem 
 Na PicoC, passar uma vez por todos os pixels da tela leva 27 ms, mais que um quadro inteiro (16,7 ms). Ela também travou num `fib` escrito com `?:`.
 
 - [x] Escolher o caminho (21/12): **compilado pelo `clang` do PC**, junto com o Rust da etapa 7
-- [ ] Chamar o `clang --target=wasm32` e o `wasm-ld` sem shell, só se a fonte mudou, com a saída no console
-- [ ] `-- script: c` e a API num `tic80.h`
-- [ ] Erro com a linha certa do cart
-- [ ] Help: `script: c`
+- [x] `// script: c`, arquivos `.c` e `.h` no cart, cor de sintaxe, outline das funções e `new c` com um demo
+- [x] Ao rodar, compila só se a fonte mudou: o módulo leva o hash da fonte numa seção própria do WASM. Sem `clang`, roda o módulo que veio no cart
+- [x] Chama o `clang --target=wasm32` sem shell, numa pasta temporária, com a saída no console
+- [x] Erro com a linha certa do cart (`cart:12:5: error: ...`), e o editor vai até ela
+- [x] Nada da máquina: o `#include` só aceita o `tic80.h`, os `.h` do cart e os cabeçalhos tipo `stdint.h`; `#embed`, `__has_include`, `_Pragma` e `#pragma GCC dependency` dão erro, mesmo escondidos por comentário, `\` no fim da linha ou `%:`
+- [x] `tic80.h` com a API e um pouco de biblioteca C (`memcpy`, `memset`, `strlen`, `itoa10`, `sinf`, `cosf`, `atan2f`, `sqrtf`...)
+- [x] Um arquivo `.c` num cart Lua é chamado com `require`, como o WASM
+- [x] O `export` compila antes e transforma o cart em `wasm`, que o TIC-80 oficial roda
+- [x] Help: `help files`
+- [ ] Compilar sem travar a tela (hoje leva uns décimos de segundo, com a tela parada)
 
-**Pronto quando** um cart em C desenha na tela e chama um arquivo Lua com `require`.
+**Pronto quando** um cart em C desenha na tela, e um cart Lua chama um arquivo C com `require`.
 
 ## Decisões tomadas
 
