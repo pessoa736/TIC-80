@@ -631,12 +631,24 @@ static bool writeFile(const char* folder, const char* name, const char* head, co
     return fclose(file) == 0 && ok;
 }
 
-// Runs argv, its output and errors into output. The exit code, -1 when it
-// did not start.
-static s32 runProcess(const char* const* argv, char* output, size_t size)
+// A process of the PC: its output and errors come through a pipe, read
+// a little at every poll, so the studio goes on drawing while it runs.
+typedef struct
 {
-    size_t length = 0;
-    output[0] = '\0';
+#if defined(_WIN32)
+    HANDLE process;
+    HANDLE pipe;
+#else
+    pid_t pid;
+    int pipe;
+    struct sigaction sigchld; // the host's, back when the process ends
+#endif
+    bool running;
+} Process;
+
+static bool processStart(Process* process, const char* const* argv)
+{
+    *process = (Process){0};
 
 #if defined(_WIN32)
     char line[32768] = "";
@@ -661,7 +673,7 @@ static s32 runProcess(const char* const* argv, char* output, size_t size)
     HANDLE readPipe, writePipe;
 
     if(!CreatePipe(&readPipe, &writePipe, &security, 0))
-        return -1;
+        return false;
 
     SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
 
@@ -672,45 +684,32 @@ static s32 runProcess(const char* const* argv, char* output, size_t size)
     startup.hStdError = writePipe;
     startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
-    PROCESS_INFORMATION process = {0};
+    PROCESS_INFORMATION info = {0};
 
-    if(!CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &process))
+    if(!CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &startup, &info))
     {
         CloseHandle(readPipe);
         CloseHandle(writePipe);
-        return -1;
+        return false;
     }
 
     CloseHandle(writePipe);
+    CloseHandle(info.hThread);
 
-    DWORD read = 0;
-    char buffer[4096];
-
-    while(ReadFile(readPipe, buffer, sizeof buffer, &read, NULL) && read)
-        for(DWORD i = 0; i < read && length + 1 < size; i++)
-            output[length++] = buffer[i];
-
-    output[length] = '\0';
-    CloseHandle(readPipe);
-
-    WaitForSingleObject(process.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(process.hProcess, &code);
-    CloseHandle(process.hProcess);
-    CloseHandle(process.hThread);
-    return (s32)code;
+    process->process = info.hProcess;
+    process->pipe = readPipe;
 #else
     int pipes[2];
 
     if(pipe(pipes) != 0)
-        return -1;
+        return false;
 
     // The host may let its children go without waiting for them (SIGCHLD
     // ignored): this one is waited for, for its exit code.
-    struct sigaction ignored, waited = {0};
+    struct sigaction waited = {0};
     waited.sa_handler = SIG_DFL;
     sigemptyset(&waited.sa_mask);
-    sigaction(SIGCHLD, &waited, &ignored);
+    sigaction(SIGCHLD, &waited, &process->sigchld);
 
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
@@ -719,8 +718,7 @@ static s32 runProcess(const char* const* argv, char* output, size_t size)
     posix_spawn_file_actions_adddup2(&actions, pipes[1], 2);
     posix_spawn_file_actions_addclose(&actions, pipes[1]);
 
-    pid_t pid = 0;
-    const int spawned = posix_spawnp(&pid, argv[0], &actions, NULL, (char* const*)argv, environ);
+    const int spawned = posix_spawnp(&process->pid, argv[0], &actions, NULL, (char* const*)argv, environ);
 
     posix_spawn_file_actions_destroy(&actions);
     close(pipes[1]);
@@ -728,30 +726,143 @@ static s32 runProcess(const char* const* argv, char* output, size_t size)
     if(spawned != 0)
     {
         close(pipes[0]);
-        sigaction(SIGCHLD, &ignored, NULL);
-        return -1;
+        sigaction(SIGCHLD, &process->sigchld, NULL);
+        return false;
     }
 
-    char buffer[4096];
-    ssize_t got = 0;
-
-    while((got = read(pipes[0], buffer, sizeof buffer)) > 0)
-        for(ssize_t i = 0; i < got && length + 1 < size; i++)
-            output[length++] = buffer[i];
-
-    output[length] = '\0';
-    close(pipes[0]);
-
-    int status = 0;
-    pid_t waitedFor;
-
-    while((waitedFor = waitpid(pid, &status, 0)) < 0 && errno == EINTR)
-        ;
-
-    sigaction(SIGCHLD, &ignored, NULL);
-
-    return waitedFor == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    fcntl(pipes[0], F_SETFL, fcntl(pipes[0], F_GETFL) | O_NONBLOCK);
+    process->pipe = pipes[0];
 #endif
+
+    process->running = true;
+    return true;
+}
+
+static void keep(char* output, size_t size, size_t* length, const char* data, size_t count)
+{
+    for(size_t i = 0; i < count && *length + 1 < size; i++)
+        output[(*length)++] = data[i];
+
+    output[*length] = '\0';
+}
+
+// Reads what the process wrote; true when it has ended, with its exit code.
+static bool processPoll(Process* process, char* output, size_t size, size_t* length, s32* code)
+{
+    if(!process->running)
+        return true;
+
+    char buffer[4096];
+    bool ended = false;
+
+#if defined(_WIN32)
+    for(;;)
+    {
+        DWORD available = 0, read = 0;
+
+        if(!PeekNamedPipe(process->pipe, NULL, 0, NULL, &available, NULL))
+        {
+            // the pipe broke: the process is gone
+            ended = true;
+            break;
+        }
+
+        if(!available)
+            break;
+
+        if(!ReadFile(process->pipe, buffer, MIN(available, (DWORD)sizeof buffer), &read, NULL) || !read)
+        {
+            ended = true;
+            break;
+        }
+
+        keep(output, size, length, buffer, read);
+    }
+
+    if(!ended && WaitForSingleObject(process->process, 0) == WAIT_OBJECT_0)
+    {
+        // what it wrote last
+        DWORD available = 0, read = 0;
+
+        while(PeekNamedPipe(process->pipe, NULL, 0, NULL, &available, NULL) && available &&
+              ReadFile(process->pipe, buffer, MIN(available, (DWORD)sizeof buffer), &read, NULL) && read)
+            keep(output, size, length, buffer, read);
+
+        ended = true;
+    }
+
+    if(ended)
+    {
+        WaitForSingleObject(process->process, INFINITE);
+        DWORD exit = 1;
+        GetExitCodeProcess(process->process, &exit);
+        *code = (s32)exit;
+        CloseHandle(process->process);
+        CloseHandle(process->pipe);
+        process->running = false;
+    }
+#else
+    for(;;)
+    {
+        const ssize_t got = read(process->pipe, buffer, sizeof buffer);
+
+        if(got > 0)
+            keep(output, size, length, buffer, (size_t)got);
+        else if(got == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
+        {
+            // the end of the pipe: the process closed it, ending
+            ended = true;
+            break;
+        }
+        else if(errno != EINTR)
+            break;
+    }
+
+    if(ended)
+    {
+        int status = 0;
+        pid_t waited;
+
+        while((waited = waitpid(process->pid, &status, 0)) < 0 && errno == EINTR)
+            ;
+
+        *code = waited == process->pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        close(process->pipe);
+        sigaction(SIGCHLD, &process->sigchld, NULL);
+        process->running = false;
+    }
+#endif
+
+    return ended;
+}
+
+static void processWait(Process* process, char* output, size_t size, size_t* length, s32* code)
+{
+    while(!processPoll(process, output, size, length, code))
+    {
+#if defined(_WIN32)
+        Sleep(1);
+#else
+        usleep(1000);
+#endif
+    }
+}
+
+static void processKill(Process* process)
+{
+    if(!process->running)
+        return;
+
+#if defined(_WIN32)
+    TerminateProcess(process->process, 1);
+#else
+    kill(process->pid, SIGKILL);
+#endif
+
+    char output[16];
+    size_t length = 0;
+    s32 code = 0;
+    processWait(process, output, sizeof output, &length, &code);
 }
 
 // The compiler's messages without the folder they were made in.
@@ -768,17 +879,48 @@ static void dropFolder(char* output, const char* folder)
         memmove(at, at + size, strlen(at + size) + 1);
 }
 
-static bool compile(const char* folder, const CSource* sources, s32 count, char* output, size_t size)
+// text into out, cut to fit
+static void copyText(char* out, size_t size, const char* text)
+{
+    if(!size)
+        return;
+
+    const size_t length = MIN(strlen(text), size - 1);
+    memcpy(out, text, length);
+    out[length] = '\0';
+}
+
+struct CCompileJob
+{
+    char folder[1024];
+    CSource sources[CCOMPILE_FILES]; // names only: the texts are written
+    s32 count;
+    u64 hash;
+    Process process;
+    char output[16 * 1024];
+    size_t length;
+    s32 code;
+    bool ended;
+};
+
+static void dropJob(CCompileJob* job)
+{
+    removeFolder(job->folder, job->sources, job->count);
+    free(job);
+}
+
+// Starts clang on the files of the folder.
+static bool startCompiler(CCompileJob* job)
 {
     const char* argv[CCOMPILE_FILES + 32];
     s32 argc = 0;
     char include[1100], out[1100];
-    char paths[CCOMPILE_FILES + 1][1100];
+    static char paths[CCOMPILE_FILES + 1][1100];
 
     include[0] = '-', include[1] = 'I';
-    memcpy(include + 2, folder, MIN(strlen(folder) + 1, sizeof include - 2));
+    memcpy(include + 2, job->folder, MIN(strlen(job->folder) + 1, sizeof include - 2));
     include[sizeof include - 1] = '\0';
-    pathOf(out, sizeof out, folder, "cart.wasm");
+    pathOf(out, sizeof out, job->folder, "cart.wasm");
 
     argv[argc++] = compilerName();
 
@@ -791,30 +933,74 @@ static bool compile(const char* folder, const CSource* sources, s32 count, char*
 
     s32 files = 0;
 
-    for(s32 i = 0; i < count; i++)
-        if(!sources[i].header)
+    for(s32 i = 0; i < job->count; i++)
+        if(!job->sources[i].header)
         {
-            pathOf(paths[files], sizeof paths[files], folder, sources[i].name);
+            pathOf(paths[files], sizeof paths[files], job->folder, job->sources[i].name);
             argv[argc++] = paths[files++];
         }
 
-    pathOf(paths[files], sizeof paths[files], folder, "tic80.c");
+    pathOf(paths[files], sizeof paths[files], job->folder, "tic80.c");
     argv[argc++] = paths[files];
     argv[argc] = NULL;
 
-    const s32 code = runProcess(argv, output, size);
+    if(processStart(&job->process, argv))
+        return true;
 
-    if(code < 0)
-    {
-        snprintf(output, size, "can't run %s: C needs clang, with the wasm32 target and wasm-ld (or set TIC80_CLANG)", compilerName());
-        return false;
-    }
-
-    dropFolder(output, folder);
-    return code == 0;
+    snprintf(job->output, sizeof job->output, "can't run %s: C needs clang, with the wasm32 target and wasm-ld (or set TIC80_CLANG)", compilerName());
+    return false;
 }
 
-bool ccompile_run(tic_cartridge* cart, const tic_script* main, char* output, size_t size)
+// A job on these sources, its files written: NULL when it can't start, and
+// output says why.
+static CCompileJob* beginJob(const CSource* sources, s32 count, u64 hash, char* output, size_t size)
+{
+    CCompileJob* job = calloc(1, sizeof(CCompileJob));
+
+    if(!job)
+    {
+        snprintf(output, size, "out of memory");
+        return NULL;
+    }
+
+    if(!makeFolder(job->folder, sizeof job->folder))
+    {
+        free(job);
+        snprintf(output, size, "can't make a folder for the compiler");
+        return NULL;
+    }
+
+    job->count = count;
+    job->hash = hash;
+
+    bool ok = writeFile(job->folder, "tic80.h", NULL, Tic80H, sizeof Tic80H - 1) &&
+              writeFile(job->folder, "tic80.c", NULL, Tic80C, sizeof Tic80C - 1);
+
+    for(s32 i = 0; i < count; i++)
+    {
+        job->sources[i] = sources[i];
+        job->sources[i].text = NULL;
+
+        if(ok)
+        {
+            // the compiler names the cart's lines
+            char head[64];
+            snprintf(head, sizeof head, "#line %i \"cart\"\n", sources[i].firstLine + 1);
+            ok = writeFile(job->folder, sources[i].name, head, sources[i].text, (size_t)sources[i].size);
+        }
+    }
+
+    if(!ok)
+        snprintf(job->output, sizeof job->output, "can't write the files for the compiler");
+    else if(startCompiler(job))
+        return job;
+
+    copyText(output, size, job->output);
+    dropJob(job);
+    return NULL;
+}
+
+CCompileJob* ccompile_begin(const tic_cartridge* cart, const tic_script* main, char* output, size_t size)
 {
     CSource sources[CCOMPILE_FILES];
     const s32 count = ccompile_sources(cart->code.data, main, sources, CCOMPILE_FILES);
@@ -822,32 +1008,47 @@ bool ccompile_run(tic_cartridge* cart, const tic_script* main, char* output, siz
     output[0] = '\0';
 
     if(ccompile_check(sources, count, output, size))
-        return false;
+        return NULL;
 
-    char folder[1024];
+    return beginJob(sources, count, ccompile_hash(sources, count), output, size);
+}
 
-    if(!makeFolder(folder, sizeof folder))
+bool ccompile_poll(CCompileJob* job)
+{
+    if(!job->ended)
+        job->ended = processPoll(&job->process, job->output, sizeof job->output, &job->length, &job->code);
+
+    return job->ended;
+}
+
+bool ccompile_end(CCompileJob* job, tic_cartridge* cart, const tic_script* main, char* output, size_t size)
+{
+    if(!job->ended)
     {
-        snprintf(output, size, "can't make a folder for the compiler");
-        return false;
+        processWait(&job->process, job->output, sizeof job->output, &job->length, &job->code);
+        job->ended = true;
     }
 
-    bool ok = writeFile(folder, "tic80.h", NULL, Tic80H, sizeof Tic80H - 1) && writeFile(folder, "tic80.c", NULL, Tic80C, sizeof Tic80C - 1);
+    dropFolder(job->output, job->folder);
+    bool ok = job->code == 0;
 
-    for(s32 i = 0; i < count && ok; i++)
+    // the cart changed while it compiled: this module is not of it
+    if(ok && cart)
     {
-        // the compiler names the cart's lines
-        char head[64];
-        snprintf(head, sizeof head, "#line %i \"cart\"\n", sources[i].firstLine + 1);
-        ok = writeFile(folder, sources[i].name, head, sources[i].text, (size_t)sources[i].size);
+        CSource sources[CCOMPILE_FILES];
+        const s32 count = ccompile_sources(cart->code.data, main, sources, CCOMPILE_FILES);
+
+        if(ccompile_hash(sources, count) != job->hash)
+        {
+            snprintf(job->output, sizeof job->output, "the C changed while it compiled: run it again");
+            ok = false;
+        }
     }
 
-    if(!ok)
-        snprintf(output, size, "can't write the files for the compiler");
-    else if((ok = compile(folder, sources, count, output, size)))
+    if(ok && cart)
     {
         char path[1100];
-        FILE* file = pathOf(path, sizeof path, folder, "cart.wasm") ? fopen(path, "rb") : NULL;
+        FILE* file = pathOf(path, sizeof path, job->folder, "cart.wasm") ? fopen(path, "rb") : NULL;
         static u8 module[TIC_BINARY_SIZE];
         s32 moduleSize = file ? (s32)fread(module, 1, sizeof module, file) : 0;
         const bool whole = file && feof(file);
@@ -855,7 +1056,7 @@ bool ccompile_run(tic_cartridge* cart, const tic_script* main, char* output, siz
         if(file)
             fclose(file);
 
-        moduleSize = whole ? ccompile_add_hash(module, moduleSize, (s32)sizeof module, ccompile_hash(sources, count)) : 0;
+        moduleSize = whole ? ccompile_add_hash(module, moduleSize, (s32)sizeof module, job->hash) : 0;
 
         if(moduleSize)
         {
@@ -864,13 +1065,29 @@ bool ccompile_run(tic_cartridge* cart, const tic_script* main, char* output, siz
         }
         else
         {
-            snprintf(output, size, "the compiled cart is over %i KB", TIC_BINARY_SIZE / 1024);
+            snprintf(job->output, sizeof job->output, "the compiled cart is over %i KB", TIC_BINARY_SIZE / 1024);
             ok = false;
         }
     }
 
-    removeFolder(folder, sources, count);
+    copyText(output, size, job->output);
+    dropJob(job);
     return ok;
+}
+
+void ccompile_cancel(CCompileJob* job)
+{
+    if(!job)
+        return;
+
+    processKill(&job->process);
+    dropJob(job);
+}
+
+bool ccompile_run(tic_cartridge* cart, const tic_script* main, char* output, size_t size)
+{
+    CCompileJob* job = ccompile_begin(cart, main, output, size);
+    return job && ccompile_end(job, cart, main, output, size);
 }
 
 bool ccompile_available(void)
@@ -880,28 +1097,48 @@ bool ccompile_available(void)
 
     if(known < 0)
     {
-        static char output[16384];
-        char folder[1024];
-        known = 0;
+        static char output[1024];
+        static const char Probe[] = "int probe;\n";
+        const CSource source = {.name = "main.c", .text = Probe, .size = sizeof Probe - 1};
+        CCompileJob* job = beginJob(&source, 1, 0, output, sizeof output);
 
-        if(makeFolder(folder, sizeof folder))
-        {
-            static const char Probe[] = "int probe;\n";
-            const CSource source = {.name = "main.c", .text = Probe, .size = sizeof Probe - 1};
-
-            known = writeFile(folder, "tic80.h", NULL, Tic80H, sizeof Tic80H - 1) &&
-                    writeFile(folder, "tic80.c", NULL, Tic80C, sizeof Tic80C - 1) &&
-                    writeFile(folder, "main.c", NULL, Probe, sizeof Probe - 1) &&
-                    compile(folder, &source, 1, output, sizeof output);
-
-            removeFolder(folder, &source, 1);
-        }
+        known = job && ccompile_end(job, NULL, NULL, output, sizeof output);
     }
 
     return known == 1;
 }
 
 #else
+
+struct CCompileJob
+{
+    int unused;
+};
+
+CCompileJob* ccompile_begin(const tic_cartridge* cart, const tic_script* main, char* output, size_t size)
+{
+    (void)cart;
+    (void)main;
+    snprintf(output, size, "C compiles on a PC only: this cart runs the module it came with");
+    return NULL;
+}
+
+bool ccompile_poll(CCompileJob* job)
+{
+    (void)job;
+    return true;
+}
+
+bool ccompile_end(CCompileJob* job, tic_cartridge* cart, const tic_script* main, char* output, size_t size)
+{
+    (void)job;
+    return ccompile_run(cart, main, output, size);
+}
+
+void ccompile_cancel(CCompileJob* job)
+{
+    (void)job;
+}
 
 bool ccompile_run(tic_cartridge* cart, const tic_script* main, char* output, size_t size)
 {

@@ -72,6 +72,17 @@ s32 ccompile_add_hash(u8* module, s32 size, s32 capacity, u64 hash);
 // The cart has C, and its module was not made from the source it has now.
 bool ccompile_needed(const tic_cartridge* cart, const tic_script* main);
 
+// The same, without waiting: begin starts clang (NULL when it can't, and
+// output says why), poll is true once it ended, and end puts the module in
+// the cart, or says why not in output, freeing the job. A cart whose C
+// changed meanwhile gets nothing. cancel stops it.
+typedef struct CCompileJob CCompileJob;
+
+CCompileJob* ccompile_begin(const tic_cartridge* cart, const tic_script* main, char* output, size_t size);
+bool ccompile_poll(CCompileJob* job);
+bool ccompile_end(CCompileJob* job, tic_cartridge* cart, const tic_script* main, char* output, size_t size);
+void ccompile_cancel(CCompileJob* job);
+
 // Compiles the cart's C into its binary chunk. False when it could not:
 // output then says why, with the compiler's messages, their lines the cart's
 // ("cart:12:5: error: ..."). Only where the studio runs on a PC.

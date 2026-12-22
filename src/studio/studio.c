@@ -313,6 +313,13 @@ struct Studio
 
     World* world;
     Card* card;
+
+    // The C compiling before a run, and whose run it is.
+    struct
+    {
+        CCompileJob* job;
+        RunOrigin origin;
+    } compiling;
     Bytebattle bytebattle;
 #endif
 
@@ -2069,6 +2076,12 @@ void studioRomLoaded(Studio* studio)
 {
     studio->runState.paused = false;
 
+#if defined(BUILD_EDITORS)
+    // a compile of the cart before is not this one's
+    ccompile_cancel(studio->compiling.job);
+    studio->compiling.job = NULL;
+#endif
+
     initModules(studio);
 
 #if defined(BUILD_EDITORS)
@@ -2094,44 +2107,91 @@ bool studioCartChanged(Studio* studio)
 
 #if defined(BUILD_EDITORS)
 // A cart with C compiles before it runs, when its source changed since its
-// module was made. False when it can't run: the console says why.
-static bool compileC(Studio* studio)
+// module was made: 1 runs now, 0 can't run (the console says why), -1 is
+// compiling, and the run comes when it ends (pollCompile), the studio
+// drawing meanwhile.
+static s32 compileC(Studio* studio, RunOrigin origin)
 {
     tic_mem* tic = studio->tic;
     const tic_script* script = tic_get_script(tic);
 
     codeFlush(studio->code);
 
+    if(studio->compiling.job)
+        return -1;
+
     if(!ccompile_needed(&tic->cart, script))
-        return true;
+        return 1;
 
     if(!ccompile_available())
     {
         if(tic->cart.binary.size)
         {
             console_trace(studio->console, "no clang here: the cart runs the module it came with\n", tic_color_yellow);
-            return true;
+            return 1;
         }
 
         console_error(studio->console, "C needs clang with the wasm32 target and wasm-ld (or TIC80_CLANG)");
-        return false;
+        return 0;
     }
 
     static char output[16 * 1024];
 
-    if(ccompile_run(&tic->cart, script, output, sizeof output))
+    studio->compiling.job = ccompile_begin(&tic->cart, script, output, sizeof output);
+    studio->compiling.origin = origin;
+
+    if(!studio->compiling.job)
+    {
+        console_error(studio->console, output);
+        return 0;
+    }
+
+    // with no window (--cli), the commands after run wait for it
+    if(studio->config->data.cli)
+    {
+        CCompileJob* job = studio->compiling.job;
+        studio->compiling.job = NULL;
+
+        if(ccompile_end(job, &tic->cart, script, output, sizeof output))
+        {
+            if(*output)
+                console_trace(studio->console, output, tic_color_yellow);
+
+            return 1;
+        }
+
+        console_error(studio->console, output);
+        return 0;
+    }
+
+    console_trace(studio->console, "compiling the C...\n", tic_color_grey);
+    return -1;
+}
+
+static void pollCompile(Studio* studio)
+{
+    if(!studio->compiling.job || !ccompile_poll(studio->compiling.job))
+        return;
+
+    tic_mem* tic = studio->tic;
+    CCompileJob* job = studio->compiling.job;
+    studio->compiling.job = NULL;
+
+    static char output[16 * 1024];
+
+    if(ccompile_end(job, &tic->cart, tic_get_script(tic), output, sizeof output))
     {
         if(*output)
             console_trace(studio->console, output, tic_color_yellow);
 
-        return true;
+        runGame(studio, studio->compiling.origin);
+        return;
     }
 
     console_error(studio->console, output);
 
     const s32 line = console_error_line(studio->console);
     codeSetErrorLine(studio->code, line > 0 ? line - 1 : -1);
-    return false;
 }
 #endif
 
@@ -2140,7 +2200,7 @@ void runGame(Studio* studio, RunOrigin origin)
 #if defined(BUILD_EDITORS)
     codeSetErrorLine(studio->code, -1);
 
-    if(!compileC(studio))
+    if(compileC(studio, origin) <= 0)
     {
         studioGoto(studio, TIC_CONSOLE_MODE, StudioGoScreen);
         return;
@@ -3046,6 +3106,8 @@ static void renderStudio(Studio* studio)
 #endif
 
 #if defined(BUILD_EDITORS)
+        pollCompile(studio);
+
         if(studio->mode == TIC_CODE_MODE)
         {
             studio->codeView = codeFrame(studio, &studio->codeBattle);
@@ -3690,6 +3752,7 @@ void studio_delete(Studio* studio)
         console_free(studio->console);
         freeWorld(studio->world);
         freeCard(studio->card);
+        ccompile_cancel(studio->compiling.job);
 
         FREE(studio->anim.show.items);
         FREE(studio->anim.hide.items);
