@@ -177,6 +177,48 @@ typedef struct
 struct tic_draw_cache;
 #endif
 
+typedef struct
+{
+    s32 offset; // in the vVPU RAM, of its first float
+    s32 count;
+    s32 dim;
+} tic_vpu_batch;
+
+typedef enum
+{
+    TIC_VPU_ADD,
+    TIC_VPU_SUB,
+    TIC_VPU_MUL,
+    TIC_VPU_DIV,
+    TIC_VPU_MIN,
+    TIC_VPU_MAX,
+} tic_vpu_op;
+
+struct tic_core;
+
+// The vVPU's operations (vpu.h) for the bindings, which reach the core
+// through this table, as through api and files, never by linking against it.
+typedef struct tic_vpu_api
+{
+    bool (*alloc)(struct tic_core* core, s32 count, s32 dim, tic_vpu_batch* batch);
+    void (*free)(struct tic_core* core, const tic_vpu_batch* batch);
+    float* (*data)(struct tic_core* core, const tic_vpu_batch* batch);
+    void (*op2)(struct tic_core* core, tic_vpu_op op, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b);
+    void (*opk)(struct tic_core* core, tic_vpu_op op, const tic_vpu_batch* dst, const tic_vpu_batch* a, float k);
+    void (*neg)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a);
+    void (*floor)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a);
+    void (*madd)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* src, float k);
+    void (*lerp)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* to, float t);
+    void (*wrap)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* size);
+    void (*clamp)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* lo, const tic_vpu_batch* hi);
+    void (*dot)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b);
+    void (*length)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a);
+    void (*distance)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b);
+    void (*normalize)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a);
+    void (*cross)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b);
+    void (*matmul)(struct tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* m);
+} tic_vpu_api;
+
 // A cart holds up to TIC_CART_FILES files (script.h, tic_script_file_line),
 // as many as the cart screen makes (studio/cartfiles.h).
 enum
@@ -195,7 +237,7 @@ typedef struct
     s32 lines;                         // those line breaks
 } tic_cart_file;
 
-typedef struct
+typedef struct tic_core
 {
     tic_mem memory; // it should be first
 #if defined(BUILD_RENDER_CACHE)
@@ -223,7 +265,18 @@ typedef struct
         u64 used;
         u64 owed;
         u64 skipped; // TICs skipped since the cart started
+
+        // the vVPU's, at 10.7 MHz when the vCPU is at 3.58 (vpu.h)
+        u64 vpuBudget;
+        u64 vpuUsed;
     } clock;
+
+    // The vVPU's own 64 KB (vpu.h), in words for the floats' alignment.
+    struct
+    {
+        u32 ram[0x10000 / 4];
+        tic_vpu_api api;
+    } vpu;
 
     struct
     {

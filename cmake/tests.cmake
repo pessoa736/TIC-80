@@ -229,6 +229,14 @@ if(BUILD_TESTS)
         tic80_add_test(cartree-test)
     endif()
 
+    # The vVPU's core: its RAM, allocator, operations and cycles.
+    if(BUILD_STATIC)
+        add_executable(vpu-test ${CMAKE_SOURCE_DIR}/tests/vpu.c)
+        target_link_libraries(vpu-test PRIVATE tic80core)
+        target_include_directories(vpu-test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        tic80_add_test(vpu-test)
+    endif()
+
     # The files of a cart as the cart screen sees them.
     if(BUILD_STATIC AND BUILD_WITH_LUA AND BUILD_WITH_JS)
         add_executable(cartfiles-test

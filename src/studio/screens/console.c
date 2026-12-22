@@ -4203,7 +4203,9 @@ static const RamRow RamRows[] =
         {offsetof(tic_ram, fontAlt), "ALT FONT"},
         {offsetof(tic_ram, fontAlt.params), "ALT FONT PARAMS"},
         {offsetof(tic_ram, free), "** RESERVED **"},
-        {TIC_RAM_SIZE, ""},
+        {TIC_RAM_SIZE, "VPU REGISTERS"},
+        {TIC_RAM_SIZE + 64, "VPU BATCHES"},
+        {TIC_RAM_SIZE + 0x10000, ""},
 };
 
 static const RamRow VRamRows[] =
@@ -4353,7 +4355,7 @@ static s32 createRamTable(char* buf)
 
     *ptr++ = '\n';
     ptr = boxRule(ptr, "╔", "═", "═", "╗");
-    ptr += sprintf(ptr, "\n║           96KB RAM LAYOUT         ║");
+    ptr += sprintf(ptr, "\n║    96KB RAM + 64KB vVPU LAYOUT    ║");
     *ptr++ = '\n';
     ptr = boxRule(ptr, "╠", "═", "╦", "╣");
     ptr += sprintf(ptr, "\n║ ADDR  ║ INFO              ║ BYTES ║");
@@ -4431,7 +4433,7 @@ static s32 createButtonsTable(char* buf)
 static s32 createRamTableMd(char* buf)
 {
     char* ptr = buf;
-    ptr += sprintf(ptr, "\n### RAM layout (96KB)\n\n| ADDR | INFO | BYTES |\n|---|---|---|\n");
+    ptr += sprintf(ptr, "\n### RAM layout (96KB, and the 64KB of the vVPU)\n\n| ADDR | INFO | BYTES |\n|---|---|---|\n");
 
     for(const RamRow *row = RamRows, *end = row + COUNT_OF(RamRows) - 1; row < end; row++)
         ptr += sprintf(ptr, "| %05X | %s | %i |\n", row->addr, row->info, (row + 1)->addr - row->addr);
@@ -5075,6 +5077,29 @@ static void onHelp_files(Console* console)
               "\n"
               "The code editor shows one file at a time: CTRL+PGUP/PGDN step\n"
               "through them, and ALL FILES in its menu shows the whole code.");
+}
+
+static void onHelp_vpu(Console* console)
+{
+    printLine(console);
+    printBack(console,
+              "The vVPU works on batches of vectors in C: count vectors of\n"
+              "dim floats. A vector is a batch of one, a matrix a batch whose\n"
+              "vectors are its rows. In Lua:\n"
+              "\n"
+              "  local a = vec(1, 2)          -- a vector\n"
+              "  local m = vec{{0, 1}, {-1, 0}} -- from a table\n"
+              "  local p = vec.batch(1000, 2, 120, 68) -- 1000 at 120,68\n"
+              "  a + b, a - b, a * 2, a / b, -a, a == b, #a, a.x, a[2], b[i]\n"
+              "  p:madd(v, dt) p:lerp(to, t) p:wrap(240, 136) p:clamp(0, 9)\n"
+              "  a:dot(b) a:len() a:dist(b) a:norm() a:cross(b) a:mat(m)\n"
+              "  a:min(b) a:max(b) a:floor() a:copy() a:unpack()\n"
+              "\n"
+              "Batches live in its own 64KB, 0x18000 to 0x27FFF (help ram),\n"
+              "which peek, poke and memcpy reach; its registers give the\n"
+              "bytes used, free and the batches. Full, a new one is an\n"
+              "error. With a clock line its clock is 10.7 MHz, a component\n"
+              "an operation touches a cycle. WASM carts reach it by peek.");
 }
 
 static void onHelp_license(Console* console)

@@ -1999,6 +1999,649 @@ void luaapi_open(lua_State* lua)
     lua_pop(lua, 1);
 }
 
+// The vVPU (core/vpu.h): vec(1, 2, 3) is a batch of one vector, vec.batch(
+// count, dim) one of count vectors, vec{{1, 2}, {3, 4}} one from a table.
+// The batch lives in the vVPU RAM, and goes when Lua collects it.
+
+#define VEC_META "tic80.vec"
+
+typedef struct
+{
+    tic_vpu_batch batch;
+} LuaVec;
+
+static LuaVec* pushVec(lua_State* lua, tic_core* core, s32 count, s32 dim)
+{
+    LuaVec* vec = lua_newuserdata(lua, sizeof(LuaVec));
+
+    if(!core->vpu.api.alloc(core, count, dim, &vec->batch))
+    {
+        if(count < 1 || dim < 1)
+            luaL_error(lua, "a vector needs a size");
+
+        luaL_error(lua, "the vVPU RAM is full (64 KB)");
+    }
+
+    luaL_setmetatable(lua, VEC_META);
+    return vec;
+}
+
+static LuaVec* toVec(lua_State* lua, s32 index)
+{
+    return luaL_testudata(lua, index, VEC_META);
+}
+
+static LuaVec* checkVec(lua_State* lua, s32 index)
+{
+    return luaL_checkudata(lua, index, VEC_META);
+}
+
+static float* vecData(tic_core* core, LuaVec* vec)
+{
+    return core->vpu.api.data(core, &vec->batch);
+}
+
+// The shape two batches broadcast to, or an error.
+static void shape2(lua_State* lua, const tic_vpu_batch* a, const tic_vpu_batch* b, s32* count, s32* dim)
+{
+    if(!(a->count == b->count || a->count == 1 || b->count == 1) || !(a->dim == b->dim || a->dim == 1 || b->dim == 1))
+        luaL_error(lua, "vectors of %dx%d and %dx%d don't go together", a->count, a->dim, b->count, b->dim);
+
+    *count = a->count > b->count ? a->count : b->count;
+    *dim = a->dim > b->dim ? a->dim : b->dim;
+}
+
+// a vector, or a scalar as a batch of one of dim 1, in a batch to free
+static tic_vpu_batch argBatch(lua_State* lua, tic_core* core, s32 index, bool* temporary)
+{
+    LuaVec* vec = toVec(lua, index);
+    *temporary = !vec;
+
+    if(vec)
+        return vec->batch;
+
+    const float value = (float)luaL_checknumber(lua, index);
+    tic_vpu_batch batch;
+
+    if(!core->vpu.api.alloc(core, 1, 1, &batch))
+        luaL_error(lua, "the vVPU RAM is full (64 KB)");
+
+    *core->vpu.api.data(core, &batch) = value;
+    return batch;
+}
+
+static s32 vecArith(lua_State* lua, tic_vpu_op op)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = toVec(lua, 1);
+    LuaVec* b = toVec(lua, 2);
+
+    if(a && !b)
+    {
+        const float k = (float)luaL_checknumber(lua, 2);
+        LuaVec* out = pushVec(lua, core, a->batch.count, a->batch.dim);
+        core->vpu.api.opk(core, op, &out->batch, &a->batch, k);
+        return 1;
+    }
+
+    bool tmpA = false, tmpB = false;
+    tic_vpu_batch x = argBatch(lua, core, 1, &tmpA);
+    tic_vpu_batch y = argBatch(lua, core, 2, &tmpB);
+    s32 count, dim;
+    shape2(lua, &x, &y, &count, &dim);
+
+    LuaVec* out = pushVec(lua, core, count, dim);
+    core->vpu.api.op2(core, op, &out->batch, &x, &y);
+
+    if(tmpA)
+        core->vpu.api.free(core, &x);
+    if(tmpB)
+        core->vpu.api.free(core, &y);
+
+    return 1;
+}
+
+static int lua_vec_add(lua_State* lua)
+{
+    return vecArith(lua, TIC_VPU_ADD);
+}
+
+static int lua_vec_sub(lua_State* lua)
+{
+    return vecArith(lua, TIC_VPU_SUB);
+}
+
+static int lua_vec_mul(lua_State* lua)
+{
+    return vecArith(lua, TIC_VPU_MUL);
+}
+
+static int lua_vec_div(lua_State* lua)
+{
+    return vecArith(lua, TIC_VPU_DIV);
+}
+
+static int lua_vec_min(lua_State* lua)
+{
+    return vecArith(lua, TIC_VPU_MIN);
+}
+
+static int lua_vec_max(lua_State* lua)
+{
+    return vecArith(lua, TIC_VPU_MAX);
+}
+
+static int lua_vec_unm(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* out = pushVec(lua, core, a->batch.count, a->batch.dim);
+    core->vpu.api.neg(core, &out->batch, &a->batch);
+    return 1;
+}
+
+static int lua_vec_floor(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* out = pushVec(lua, core, a->batch.count, a->batch.dim);
+    core->vpu.api.floor(core, &out->batch, &a->batch);
+    return 1;
+}
+
+static int lua_vec_eq(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = toVec(lua, 1);
+    LuaVec* b = toVec(lua, 2);
+    bool equal = a && b && a->batch.count == b->batch.count && a->batch.dim == b->batch.dim &&
+                 memcmp(vecData(core, a), vecData(core, b), sizeof(float) * a->batch.count * a->batch.dim) == 0;
+
+    lua_pushboolean(lua, equal);
+    return 1;
+}
+
+static int lua_vec_gc(lua_State* lua)
+{
+    LuaVec* vec = checkVec(lua, 1);
+    {
+        tic_core* core = getLuaCore(lua);
+        core->vpu.api.free(core, &vec->batch);
+    }
+    return 0;
+}
+
+static int lua_vec_len(lua_State* lua)
+{
+    LuaVec* vec = checkVec(lua, 1);
+    lua_pushinteger(lua, vec->batch.count == 1 ? vec->batch.dim : vec->batch.count);
+    return 1;
+}
+
+static int lua_vec_tostring(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* vec = checkVec(lua, 1);
+
+    if(vec->batch.count > 1)
+    {
+        lua_pushfstring(lua, "vec batch %dx%d", vec->batch.count, vec->batch.dim);
+        return 1;
+    }
+
+    luaL_Buffer buffer;
+    luaL_buffinit(lua, &buffer);
+    luaL_addstring(&buffer, "vec(");
+
+    const float* data = vecData(core, vec);
+
+    for(s32 j = 0; j < vec->batch.dim; j++)
+    {
+        lua_pushnumber(lua, data[j]);
+        luaL_addvalue(&buffer);
+
+        if(j + 1 < vec->batch.dim)
+            luaL_addstring(&buffer, ", ");
+    }
+
+    luaL_addstring(&buffer, ")");
+    luaL_pushresult(&buffer);
+    return 1;
+}
+
+// x, y, z, w
+static s32 componentIndex(const char* name)
+{
+    return name[0] && !name[1] ? (name[0] == 'x' ? 0 : name[0] == 'y' ? 1
+                                                   : name[0] == 'z'   ? 2
+                                                   : name[0] == 'w'   ? 3
+                                                                      : -1)
+                               : -1;
+}
+
+static int lua_vec_index(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* vec = checkVec(lua, 1);
+
+    if(lua_type(lua, 2) == LUA_TNUMBER)
+    {
+        const lua_Integer i = luaL_checkinteger(lua, 2);
+
+        if(vec->batch.count == 1)
+        {
+            if(i >= 1 && i <= vec->batch.dim)
+                lua_pushnumber(lua, vecData(core, vec)[i - 1]);
+            else
+                lua_pushnil(lua);
+
+            return 1;
+        }
+
+        if(i < 1 || i > vec->batch.count)
+        {
+            lua_pushnil(lua);
+            return 1;
+        }
+
+        // the vector of a batch, as a vector of its own
+        const s32 dim = vec->batch.dim;
+        LuaVec* out = pushVec(lua, core, 1, dim);
+        memcpy(vecData(core, out), vecData(core, vec) + (i - 1) * dim, sizeof(float) * dim);
+        return 1;
+    }
+
+    const char* key = luaL_checkstring(lua, 2);
+    const s32 j = componentIndex(key);
+
+    if(j >= 0)
+    {
+        if(vec->batch.count != 1)
+            return luaL_error(lua, "a batch has no %s: take one of its vectors, b[i]", key);
+
+        if(j < vec->batch.dim)
+            lua_pushnumber(lua, vecData(core, vec)[j]);
+        else
+            lua_pushnil(lua);
+
+        return 1;
+    }
+
+    if(strcmp(key, "count") == 0)
+        lua_pushinteger(lua, vec->batch.count);
+    else if(strcmp(key, "dim") == 0)
+        lua_pushinteger(lua, vec->batch.dim);
+    else
+    {
+        // the methods
+        lua_getmetatable(lua, 1);
+        lua_getfield(lua, -1, "methods");
+        lua_getfield(lua, -1, key);
+    }
+
+    return 1;
+}
+
+static int lua_vec_newindex(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* vec = checkVec(lua, 1);
+    s32 j = -1;
+
+    if(lua_type(lua, 2) == LUA_TNUMBER)
+    {
+        const lua_Integer i = luaL_checkinteger(lua, 2);
+
+        if(vec->batch.count > 1)
+        {
+            LuaVec* row = checkVec(lua, 3);
+
+            if(i < 1 || i > vec->batch.count || row->batch.count != 1 || row->batch.dim != vec->batch.dim)
+                return luaL_error(lua, "a batch's vector %d takes a vector of %d", (int)i, vec->batch.dim);
+
+            memcpy(vecData(core, vec) + (i - 1) * vec->batch.dim, vecData(core, row), sizeof(float) * vec->batch.dim);
+            return 0;
+        }
+
+        j = (s32)i - 1;
+    }
+    else
+        j = componentIndex(luaL_checkstring(lua, 2));
+
+    if(vec->batch.count != 1 || j < 0 || j >= vec->batch.dim)
+        return luaL_error(lua, "the vector has no such component");
+
+    vecData(core, vec)[j] = (float)luaL_checknumber(lua, 3);
+    return 0;
+}
+
+// A batch argument of a method: a vector, or numbers from index on (a
+// scalar for each component), in a batch to free.
+static tic_vpu_batch methodArg(lua_State* lua, tic_core* core, s32 index, s32 last, bool* temporary)
+{
+    LuaVec* vec = toVec(lua, index);
+    *temporary = !vec;
+
+    if(vec)
+        return vec->batch;
+
+    const s32 dim = MAX(last - index + 1, 1);
+    tic_vpu_batch batch;
+
+    if(!core->vpu.api.alloc(core, 1, dim, &batch))
+        luaL_error(lua, "the vVPU RAM is full (64 KB)");
+
+    float* data = core->vpu.api.data(core, &batch);
+
+    for(s32 j = 0; j < dim; j++)
+        data[j] = (float)luaL_checknumber(lua, index + j);
+
+    return batch;
+}
+
+static int lua_vec_madd(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* vec = checkVec(lua, 1);
+    LuaVec* src = checkVec(lua, 2);
+    core->vpu.api.madd(core, &vec->batch, &src->batch, (float)luaL_optnumber(lua, 3, 1));
+    lua_settop(lua, 1);
+    return 1;
+}
+
+static int lua_vec_lerp(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* vec = checkVec(lua, 1);
+    LuaVec* to = checkVec(lua, 2);
+    core->vpu.api.lerp(core, &vec->batch, &to->batch, (float)luaL_checknumber(lua, 3));
+    lua_settop(lua, 1);
+    return 1;
+}
+
+static int lua_vec_wrap(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* vec = checkVec(lua, 1);
+    bool temporary;
+    tic_vpu_batch size = methodArg(lua, core, 2, lua_gettop(lua), &temporary);
+
+    core->vpu.api.wrap(core, &vec->batch, &size);
+
+    if(temporary)
+        core->vpu.api.free(core, &size);
+
+    lua_settop(lua, 1);
+    return 1;
+}
+
+static int lua_vec_clamp(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* vec = checkVec(lua, 1);
+    bool tmpLo, tmpHi;
+    tic_vpu_batch lo = methodArg(lua, core, 2, 2, &tmpLo);
+    tic_vpu_batch hi = methodArg(lua, core, 3, 3, &tmpHi);
+
+    core->vpu.api.clamp(core, &vec->batch, &lo, &hi);
+
+    if(tmpLo)
+        core->vpu.api.free(core, &lo);
+    if(tmpHi)
+        core->vpu.api.free(core, &hi);
+
+    lua_settop(lua, 1);
+    return 1;
+}
+
+// A result of count numbers: a number for one, a batch of dim 1 for more.
+static int pushScalars(lua_State* lua, tic_core* core, LuaVec* out)
+{
+    if(out->batch.count == 1)
+    {
+        const float value = vecData(core, out)[0];
+        lua_pop(lua, 1);
+        lua_pushnumber(lua, value);
+    }
+
+    return 1;
+}
+
+static int lua_vec_dot(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* b = checkVec(lua, 2);
+    s32 count, dim;
+    shape2(lua, &a->batch, &b->batch, &count, &dim);
+    LuaVec* out = pushVec(lua, core, count, 1);
+    core->vpu.api.dot(core, &out->batch, &a->batch, &b->batch);
+    return pushScalars(lua, core, out);
+}
+
+static int lua_vec_length(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* out = pushVec(lua, core, a->batch.count, 1);
+    core->vpu.api.length(core, &out->batch, &a->batch);
+    return pushScalars(lua, core, out);
+}
+
+static int lua_vec_dist(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* b = checkVec(lua, 2);
+    s32 count, dim;
+    shape2(lua, &a->batch, &b->batch, &count, &dim);
+    LuaVec* out = pushVec(lua, core, count, 1);
+    core->vpu.api.distance(core, &out->batch, &a->batch, &b->batch);
+    return pushScalars(lua, core, out);
+}
+
+static int lua_vec_norm(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* out = pushVec(lua, core, a->batch.count, a->batch.dim);
+    core->vpu.api.normalize(core, &out->batch, &a->batch);
+    return 1;
+}
+
+static int lua_vec_cross(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* b = checkVec(lua, 2);
+    s32 count, dim;
+    shape2(lua, &a->batch, &b->batch, &count, &dim);
+
+    if(dim < 2 || dim > 3)
+        return luaL_error(lua, "cross takes 2D or 3D vectors");
+
+    LuaVec* out = pushVec(lua, core, count, dim == 2 ? 1 : 3);
+    core->vpu.api.cross(core, &out->batch, &a->batch, &b->batch);
+    return dim == 2 ? pushScalars(lua, core, out) : 1;
+}
+
+static int lua_vec_mat(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* m = checkVec(lua, 2);
+
+    if(m->batch.count != a->batch.dim)
+        return luaL_error(lua, "a matrix for vectors of %d needs %d rows", a->batch.dim, a->batch.dim);
+
+    LuaVec* out = pushVec(lua, core, a->batch.count, m->batch.dim);
+    core->vpu.api.matmul(core, &out->batch, &a->batch, &m->batch);
+    return 1;
+}
+
+static int lua_vec_copy(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    LuaVec* out = pushVec(lua, core, a->batch.count, a->batch.dim);
+    memcpy(vecData(core, out), vecData(core, a), sizeof(float) * a->batch.count * a->batch.dim);
+    return 1;
+}
+
+// v:unpack(), b:unpack(i): the components of a vector
+static int lua_vec_unpack(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    LuaVec* a = checkVec(lua, 1);
+    const lua_Integer i = luaL_optinteger(lua, 2, 1);
+
+    if(i < 1 || i > a->batch.count)
+        return 0;
+
+    const float* data = vecData(core, a) + (i - 1) * a->batch.dim;
+    luaL_checkstack(lua, a->batch.dim, "too many components");
+
+    for(s32 j = 0; j < a->batch.dim; j++)
+        lua_pushnumber(lua, data[j]);
+
+    return a->batch.dim;
+}
+
+// vec(1, 2, 3), vec{1, 2, 3}, vec{{1, 2}, {3, 4}}
+static int lua_vec_new(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    // vec is called as vec(...): its own table comes first
+    const s32 first = 2, top = lua_gettop(lua);
+
+    if(top >= first && lua_istable(lua, first))
+    {
+        const s32 count = (s32)luaL_len(lua, first);
+        lua_rawgeti(lua, first, 1);
+        const bool rows = lua_istable(lua, -1);
+        const s32 dim = rows ? (s32)luaL_len(lua, -1) : count;
+        lua_pop(lua, 1);
+
+        LuaVec* out = pushVec(lua, core, rows ? count : 1, dim);
+        float* data = vecData(core, out);
+
+        for(s32 i = 0; i < (rows ? count : 1); i++)
+        {
+            if(rows)
+            {
+                lua_rawgeti(lua, first, i + 1);
+                luaL_checktype(lua, -1, LUA_TTABLE);
+            }
+
+            for(s32 j = 0; j < dim; j++)
+            {
+                lua_rawgeti(lua, rows ? -1 : first, j + 1);
+                data[i * dim + j] = (float)luaL_optnumber(lua, -1, 0);
+                lua_pop(lua, 1);
+            }
+
+            if(rows)
+                lua_pop(lua, 1);
+        }
+
+        return 1;
+    }
+
+    const s32 dim = top - first + 1;
+    LuaVec* out = pushVec(lua, core, 1, dim);
+    float* data = vecData(core, out);
+
+    for(s32 j = 0; j < dim; j++)
+        data[j] = (float)luaL_checknumber(lua, first + j);
+
+    return 1;
+}
+
+// vec.batch(count, dim[, x, y, ...]): count vectors, all of the same value
+static int lua_vec_batch(lua_State* lua)
+{
+    tic_core* core = getLuaCore(lua);
+    const s32 count = (s32)luaL_checkinteger(lua, 1);
+    const s32 dim = (s32)luaL_checkinteger(lua, 2);
+    LuaVec* out = pushVec(lua, core, count, dim);
+    float* data = vecData(core, out);
+
+    for(s32 j = 0; j < dim && lua_isnumber(lua, 3 + j); j++)
+    {
+        const float value = (float)lua_tonumber(lua, 3 + j);
+
+        for(s32 i = 0; i < count; i++)
+            data[i * dim + j] = value;
+    }
+
+    return 1;
+}
+
+static void openVec(tic_core* core)
+{
+    lua_State* lua = core->currentVM;
+
+    static const luaL_Reg Meta[] =
+        {
+            {"__add", lua_vec_add},
+            {"__sub", lua_vec_sub},
+            {"__mul", lua_vec_mul},
+            {"__div", lua_vec_div},
+            {"__unm", lua_vec_unm},
+            {"__eq", lua_vec_eq},
+            {"__len", lua_vec_len},
+            {"__gc", lua_vec_gc},
+            {"__tostring", lua_vec_tostring},
+            {"__index", lua_vec_index},
+            {"__newindex", lua_vec_newindex},
+            {NULL, NULL},
+        };
+
+    static const luaL_Reg Methods[] =
+        {
+            {"madd", lua_vec_madd},
+            {"lerp", lua_vec_lerp},
+            {"wrap", lua_vec_wrap},
+            {"clamp", lua_vec_clamp},
+            {"dot", lua_vec_dot},
+            {"len", lua_vec_length},
+            {"dist", lua_vec_dist},
+            {"norm", lua_vec_norm},
+            {"cross", lua_vec_cross},
+            {"mat", lua_vec_mat},
+            {"min", lua_vec_min},
+            {"max", lua_vec_max},
+            {"floor", lua_vec_floor},
+            {"copy", lua_vec_copy},
+            {"unpack", lua_vec_unpack},
+            {NULL, NULL},
+        };
+
+    luaL_newmetatable(lua, VEC_META);
+    lua_pushlightuserdata(lua, core);
+    luaL_setfuncs(lua, Meta, 1);
+
+    lua_newtable(lua);
+    lua_pushlightuserdata(lua, core);
+    luaL_setfuncs(lua, Methods, 1);
+    lua_setfield(lua, -2, "methods");
+    lua_pop(lua, 1);
+
+    // vec: a table to call, with batch in it
+    lua_newtable(lua);
+    lua_pushlightuserdata(lua, core);
+    lua_pushcclosure(lua, lua_vec_batch, 1);
+    lua_setfield(lua, -2, "batch");
+
+    lua_newtable(lua);
+    lua_pushlightuserdata(lua, core);
+    lua_pushcclosure(lua, lua_vec_new, 1);
+    lua_setfield(lua, -2, "__call");
+    lua_setmetatable(lua, -2);
+
+    lua_setglobal(lua, "vec");
+}
+
 // The clock of old consoles (core.h): an instruction of the VM is a cycle.
 enum
 {
@@ -2041,6 +2684,8 @@ void luaapi_init(tic_core* core)
 
     registerLuaFunction(core, lua_dofile, "dofile");
     registerLuaFunction(core, lua_loadfile, "loadfile");
+
+    openVec(core);
 
     // the clock: every LUA_CLOCK_STEP instructions are as many cycles
     if(core->clock.budget)

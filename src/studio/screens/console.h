@@ -48,6 +48,7 @@ typedef struct ConsoleAnswer ConsoleAnswer;
     macro(commands, "COMMANDS") \
     macro(api, "API")           \
     macro(files, "FILES")       \
+    macro(vpu, "VPU")           \
     macro(fill, "FILL")         \
     macro(keys, "KEYS")         \
     macro(buttons, "BUTTONS")   \

@@ -597,6 +597,53 @@ static void testJsReadFile(tic_mem* tic)
     puts("js readFile ok");
 }
 
+// The vVPU in Lua: vec, batches, operators, methods, and the RAM it fills.
+static void testLuaVec(tic_mem* tic, const char* version)
+{
+    char code[4096];
+    snprintf(code, sizeof code,
+             "-- script: lua\n"
+             "%s"
+             "local a, b = vec(1, 2), vec(3, 4)\n"
+             "trace(tostring(a + b) .. ' ' .. tostring(a * 2) .. ' ' .. tostring(-a) .. ' ' .. tostring(b / b))\n"
+             "trace((a + b).x .. ' ' .. (a + b).y .. ' ' .. #a .. ' ' .. a[2])\n"
+             "a.x = 10 trace(a.x .. ' ' .. tostring(a == vec(10, 2)))\n"
+             "trace(vec(3, 4):len() .. ' ' .. vec(1, 0):dot(vec(0, 1)) .. ' ' .. vec(1, 0):cross(vec(0, 1)))\n"
+             "local n = vec(3, 4):norm() trace(string.format('%%.2f %%.2f ', n.x, n.y) .. tostring(vec(1, 0, 0):cross(vec(0, 1, 0))))\n"
+             "trace(tostring(vec(3, 4):mat(vec{{0, 1}, {-1, 0}})))\n"
+             "local p = vec.batch(1000, 2, 120, 68)\n"
+             "local v = vec.batch(1000, 2)\n"
+             "for i = 1, 1000 do v[i] = vec(i %% 7 - 3, i %% 5 - 2) end\n"
+             "for f = 1, 60 do p:madd(v, 1):wrap(240, 136) end\n"
+             "trace(p.count .. 'x' .. p.dim .. ' ' .. tostring(p[1]) .. ' ' .. tostring(p[1000]))\n"
+             "trace(p[2]:unpack())\n"
+             "local ok, err = pcall(function() return p.x end) trace(tostring(ok) .. ' ' .. tostring(err:match('a batch') ~= nil))\n"
+             "local big = {} local n = 0\n"
+             "local ok2, err2 = pcall(function() while true do n = n + 1 big[n] = vec.batch(1000, 2) end end)\n"
+             "trace(tostring(err2:match('full') ~= nil) .. ' ' .. tostring(n - 1 >= 4))\n"
+             "big = nil collectgarbage() collectgarbage()\n"
+             "trace(tostring(pcall(vec.batch, 1000, 2)))\n"
+             "trace(peek(0x18000) + peek(0x18001) * 256 > 0)\n"
+             "function TIC() end\n",
+             version);
+
+    run(tic, code);
+    expect("vec(4.0, 6.0) vec(2.0, 4.0) vec(-1.0, -2.0) vec(1.0, 1.0)\n"
+           "4.0 6.0 2 2.0\n"
+           "10.0 true\n"
+           "5.0 0.0 1.0\n"
+           "0.60 0.80 vec(0.0, 0.0, 1.0)\n"
+           "vec(-4.0, 3.0)\n"
+           "1000x2 vec(0.0, 8.0) vec(60.0, 84.0)\n"
+           "60.0\n"
+           "false true\n"
+           "true true\n"
+           "true\n"
+           "true\n");
+
+    printf("lua vec %s ok\n", *version ? "5.5" : "5.3");
+}
+
 // A cart of one file runs as it always did, after one of several.
 static void testSingleAfterMulti(tic_mem* tic)
 {
@@ -630,6 +677,8 @@ int main(void)
     testCartIo(tic, "-- lua: 5.5\n");
     testClock(tic);
     testJsReadFile(tic);
+    testLuaVec(tic, "");
+    testLuaVec(tic, "-- lua: 5.5\n");
 #if defined(TIC_BUILD_WITH_TS)
     testTypescript(tic);
 #endif

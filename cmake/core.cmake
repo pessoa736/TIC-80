@@ -19,6 +19,7 @@ set(TIC80CORE_SRC
     ${TIC80CORE_DIR}/vqtdata.c
     ${TIC80CORE_DIR}/core/core.c
     ${TIC80CORE_DIR}/core/vms.c
+    ${TIC80CORE_DIR}/core/vpu.c
     ${TIC80CORE_DIR}/core/draw.c
     ${TIC80CORE_DIR}/core/io.c
     ${TIC80CORE_DIR}/core/sound.c

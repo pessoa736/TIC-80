@@ -26,6 +26,7 @@
 
 #include "api.h"
 #include "core.h"
+#include "vpu.h"
 #if defined(BUILD_RENDER_CACHE)
 #include "draw_cache.h"
 #endif
@@ -59,11 +60,52 @@ static_assert(offsetof(tic_ram, mapping) == 0x14E04, "tic_ram mapping");
 static_assert(offsetof(tic_ram, pcm) == 0x14E24, "tic_ram pcm");
 static_assert(offsetof(tic_ram, fontAlt) == 0x14EA4, "tic_ram fontAlt");
 static_assert(sizeof(tic_font_data) == 2048, "tic_font_data");
+static_assert(TIC_VPU_ADDR == TIC_RAM_SIZE, "the vVPU RAM follows the RAM");
+
+// The vVPU RAM after the 96 KB (vpu.h), at the addresses of a width: 8, 4,
+// 2 or 1 bits. True when address is there; *index is its place there.
+static bool vpuIndex(s32 address, s32 bits, s32* index)
+{
+    if(bits != 1 && bits != 2 && bits != 4 && bits != 8)
+        return false;
+
+    const s32 per = BITS_IN_BYTE / bits;
+    const s32 start = TIC_VPU_ADDR * per;
+
+    if(address < start || address >= start + TIC_VPU_SIZE * per)
+        return false;
+
+    *index = address - start;
+    return true;
+}
+
+// A byte of the 96 KB RAM or of the vVPU's after it, NULL out of both.
+static u8* ramByte(tic_mem* memory, s32 address)
+{
+    if(address >= 0 && address < (s32)sizeof(tic_ram))
+        return (u8*)memory->ram + address;
+
+    return tic_vpu_byte((tic_core*)memory, address);
+}
 
 u8 tic_api_peek(tic_mem* memory, s32 address, s32 bits)
 {
     if(address < 0)
         return 0;
+
+    {
+        s32 index = 0;
+        const u8* vpu = (u8*)((tic_core*)memory)->vpu.ram;
+
+        if(vpuIndex(address, bits, &index))
+            switch(bits)
+            {
+                case 1: return tic_tool_peek1(vpu, index);
+                case 2: return tic_tool_peek2(vpu, index);
+                case 4: return tic_tool_peek4(vpu, index);
+                default: return vpu[index];
+            }
+    }
 
     const u8* ram = (u8*)memory->ram;
     enum
@@ -93,6 +135,24 @@ void tic_api_poke(tic_mem* memory, s32 address, u8 value, s32 bits)
 {
     if(address < 0)
         return;
+
+    {
+        s32 index = 0;
+        u8* vpu = (u8*)((tic_core*)memory)->vpu.ram;
+
+        if(vpuIndex(address, bits, &index))
+        {
+            switch(bits)
+            {
+                case 1: tic_tool_poke1(vpu, index, value); break;
+                case 2: tic_tool_poke2(vpu, index, value); break;
+                case 4: tic_tool_poke4(vpu, index, value); break;
+                default: vpu[index] = value; break;
+            }
+
+            return;
+        }
+    }
 
     u8* ram = (u8*)memory->ram;
     enum
@@ -147,6 +207,19 @@ void tic_api_poke4(tic_mem* memory, s32 address, u8 value)
     tic_api_poke(memory, address, value, 4);
 }
 
+// The 96 KB and the vVPU's 64 KB after them make one row of addresses for
+// memcpy and memset, though they are two blocks: a range across the two
+// goes byte by byte.
+enum
+{
+    RAM_ROW = TIC_VPU_ADDR + TIC_VPU_SIZE,
+};
+
+static bool inRow(s32 address, s32 size)
+{
+    return size >= 0 && address >= 0 && size <= RAM_ROW && address <= RAM_ROW - size;
+}
+
 void tic_api_memcpy(tic_mem* memory, s32 dst, s32 src, s32 size)
 {
     s32 bound = sizeof(tic_ram) - size;
@@ -155,6 +228,17 @@ void tic_api_memcpy(tic_mem* memory, s32 dst, s32 src, s32 size)
     {
         u8* base = (u8*)memory->ram;
         memmove(base + dst, base + src, size);
+    }
+    else if(inRow(dst, size) && inRow(src, size))
+    {
+        // forwards or backwards, as memmove, for ranges that overlap
+        const bool back = dst > src;
+
+        for(s32 n = 0; n < size; n++)
+        {
+            const s32 i = back ? size - 1 - n : n;
+            *ramByte(memory, dst + i) = *ramByte(memory, src + i);
+        }
     }
 }
 
@@ -167,6 +251,9 @@ void tic_api_memset(tic_mem* memory, s32 dst, u8 val, s32 size)
         u8* base = (u8*)memory->ram;
         memset(base + dst, val, size);
     }
+    else if(inRow(dst, size))
+        for(s32 i = 0; i < size; i++)
+            *ramByte(memory, dst + i) = val;
 }
 
 void tic_api_trace(tic_mem* memory, const char* text, u8 color)
@@ -514,7 +601,12 @@ void tic_core_tick(tic_mem* tic, tic_tick_data* data)
             data->start = data->counter(core->data->data);
 
             core->clock.budget = tic_core_clock_budget(tic_tool_metatag(code, "clock", config->singleComment));
-            core->clock.used = core->clock.owed = core->clock.skipped = 0;
+            core->clock.used = core->clock.owed = core->clock.skipped = core->clock.vpuUsed = 0;
+
+            // the Super FX beside the Super Nintendo: 10.7 MHz to 3.58
+            core->clock.vpuBudget = (u64)((double)core->clock.budget * 10.7 / 3.58 + 0.5);
+
+            tic_vpu_reset(core);
 
             if(core->clock.budget && !tic_core_clock_counted(config))
             {
@@ -562,7 +654,7 @@ void tic_core_tick(tic_mem* tic, tic_tick_data* data)
             core->state.initialized = true;
 
             // loading and BOOT are free
-            core->clock.used = 0;
+            core->clock.used = core->clock.vpuUsed = 0;
         }
         else
             return;
@@ -575,7 +667,11 @@ void tic_core_tick(tic_mem* tic, tic_tick_data* data)
         if(core->clock.used > core->clock.budget)
             core->clock.owed += core->clock.used - core->clock.budget;
 
-        core->clock.used = 0;
+        // the vVPU's excess, in the vCPU's cycles
+        if(core->clock.vpuBudget && core->clock.vpuUsed > core->clock.vpuBudget)
+            core->clock.owed += (core->clock.vpuUsed - core->clock.vpuBudget) * core->clock.budget / core->clock.vpuBudget;
+
+        core->clock.used = core->clock.vpuUsed = 0;
 
         // slowdown, as on the Super Nintendo: the screen stays, nothing stops
         if(core->clock.owed)
@@ -1229,6 +1325,7 @@ tic_mem* tic_core_create(s32 samplerate, tic80_pixel_color_format format)
     core->files.call = tic_core_call;
     core->files.keep = tic_core_keep_string;
     core->files.read = tic_core_read_file;
+    tic_vpu_init_api(core);
     core->files.library = tic_core_starting_library;
 
     tic_api_reset(&core->memory);
