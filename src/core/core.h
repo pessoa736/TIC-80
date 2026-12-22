@@ -184,6 +184,12 @@ typedef struct
     s32 dim;
 } tic_vpu_batch;
 
+// Whether src broadcasts into dst: each of its sizes is dst's or 1.
+static inline bool tic_vpu_fits(const tic_vpu_batch* dst, const tic_vpu_batch* src)
+{
+    return (src->count == dst->count || src->count == 1) && (src->dim == dst->dim || src->dim == 1);
+}
+
 typedef enum
 {
     TIC_VPU_ADD,
@@ -201,6 +207,7 @@ struct tic_core;
 typedef struct tic_vpu_api
 {
     bool (*alloc)(struct tic_core* core, s32 count, s32 dim, tic_vpu_batch* batch);
+    bool (*at)(struct tic_core* core, s32 offset, tic_vpu_batch* batch);
     void (*free)(struct tic_core* core, const tic_vpu_batch* batch);
     float* (*data)(struct tic_core* core, const tic_vpu_batch* batch);
     void (*op2)(struct tic_core* core, tic_vpu_op op, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b);

@@ -256,6 +256,51 @@ static void testCompile(tic_mem* tic)
                   "WASM_EXPORT(\"add\") int add(int a, int b) { return a + b; }\n",
                   "5\n");
 
+    // the vVPU: positions += velocity * 0.5, its own RAM, read back
+    compileAndRun(tic,
+                  "// script: c\n"
+                  "#include \"tic80.h\"\n"
+                  "static void show(float x) { char t[16]; itoa10((int32_t)(x * 10), t); trace(t, 15); }\n"
+                  "WASM_EXPORT(\"BOOT\") void BOOT(void)\n"
+                  "{\n"
+                  "    Vec pos = vec_new(3, 2), vel = vec_new(1, 2), len = vec_new(3, 1);\n"
+                  "    const float start[6] = {0, 0, 10, 0, 0, 20};\n"
+                  "    vec_write(pos, start);\n"
+                  "    vec_set(vel, 0, 0, 3);\n"
+                  "    vec_set(vel, 0, 1, 4);\n"
+                  "    vec_madd(pos, vel, 0.5f);\n"
+                  "    vec_op(VEC_SUB, pos, pos, pos);\n"
+                  "    vec_write(pos, start);\n"
+                  "    vec_op(VEC_ADD, pos, pos, vel);\n"
+                  "    vec_length(len, vel);\n"
+                  "    float out[6];\n"
+                  "    vec_read(pos, out);\n"
+                  "    show(out[2]); show(out[5]); show(vec_get(len, 2, 0));\n"
+                  "    show(vec_count(pos)); show(vec_dim(pos)); show(vec_dim(12345));\n"
+                  "    vec_free(len);\n"
+                  "    vec_free(vel);\n"
+                  "    vec_free(pos);\n"
+                  "}\n"
+                  "WASM_EXPORT(\"TIC\") void TIC(void) {}\n",
+                  "130\n240\n50\n30\n20\n0\n");
+
+    assert(((tic_core*)tic)->vpu.ram[0] == 0); // all freed: USED is 0
+
+    // an index out of a batch stops the cart
+    memset(&tic->cart, 0, sizeof tic->cart);
+    snprintf(tic->cart.code.data, sizeof tic->cart.code.data, "%s",
+             "// script: c\n"
+             "#include \"tic80.h\"\n"
+             "WASM_EXPORT(\"BOOT\") void BOOT(void) { Vec v = vec_new(2, 2); vec_set(v, 2, 0, 1); trace(\"past\", 15); }\n"
+             "WASM_EXPORT(\"TIC\") void TIC(void) {}\n");
+
+    {
+        static char output[16384];
+        assert(ccompile_run(&tic->cart, tic_get_script(tic), output, sizeof output));
+        run(tic, 1);
+        assert(strstr(Error, "vVPU") && !strstr(Trace, "past"));
+    }
+
     // the compiler's error names the cart's line
     memset(&tic->cart, 0, sizeof tic->cart);
     snprintf(tic->cart.code.data, sizeof tic->cart.code.data, "%s",

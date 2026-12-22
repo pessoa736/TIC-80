@@ -37,17 +37,23 @@ static void testAlloc(tic_core* core)
     tic_vpu_batch a, b, c;
     assert(tic_vpu_new(core, 100, 2, &a) && tic_vpu_new(core, 10, 3, &b));
     assert(reg(tic, TIC_VPU_REG_BATCHES) == 2);
-    assert(reg(tic, TIC_VPU_REG_USED) == (1 + 200) * 4 + (1 + 30) * 4);
+    assert(reg(tic, TIC_VPU_REG_USED) == (2 + 200) * 4 + (2 + 30) * 4);
+
+    // a batch is found by its offset alone
+    tic_vpu_batch found;
+    assert(tic_vpu_batch_at(core, b.offset, &found) && found.count == 10 && found.dim == 3);
+    assert(!tic_vpu_batch_at(core, b.offset + 4, &found) && !tic_vpu_batch_at(core, 0, &found));
 
     // freed, its place is taken again
     tic_vpu_free(core, &a);
     assert(tic_vpu_new(core, 50, 2, &c) && c.offset == a.offset);
     tic_vpu_free(core, &c);
     tic_vpu_free(core, &b);
+    assert(!tic_vpu_batch_at(core, b.offset, &found));
     assert(reg(tic, TIC_VPU_REG_USED) == 0 && reg(tic, TIC_VPU_REG_FREE) == free);
 
     // the whole RAM in one batch, and then nothing more
-    assert(tic_vpu_new(core, 1, (TIC_VPU_SIZE - TIC_VPU_REGS) / 4 - 1, &a));
+    assert(tic_vpu_new(core, 1, (TIC_VPU_SIZE - TIC_VPU_REGS) / 4 - 2, &a));
     assert(!tic_vpu_new(core, 1, 1, &b));
     tic_vpu_free(core, &a);
 
@@ -55,7 +61,7 @@ static void testAlloc(tic_core* core)
     s32 n = 0;
     while(tic_vpu_new(core, 1, 2, &a))
         n++;
-    assert(n == (TIC_VPU_SIZE - TIC_VPU_REGS) / 12);
+    assert(n == (TIC_VPU_SIZE - TIC_VPU_REGS) / 16);
 
     assert(!tic_vpu_new(core, 0, 2, &a) && !tic_vpu_new(core, 2, 0, &a));
 

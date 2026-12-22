@@ -28,7 +28,9 @@
 
 // The RAM after the registers is a row of blocks: a 32-bit header, its size
 // in 4-byte words with the header, shifted left one, and a bit set when it
-// is a batch's; then the batch's floats.
+// is a batch's; then, in a batch's, its shape (count and dim, 16 bits each)
+// and its floats. A batch is known by the offset of its floats alone, as the
+// WASM API names it.
 
 enum
 {
@@ -90,11 +92,11 @@ void tic_vpu_reset(tic_core* core)
 
 bool tic_vpu_new(tic_core* core, s32 count, s32 dim, tic_vpu_batch* batch)
 {
-    if(count < 1 || dim < 1 || (s64)count * dim >= WORDS - FIRST)
+    if(count < 1 || dim < 1 || (s64)count * dim >= WORDS - FIRST - 1)
         return false;
 
     u32* ram = words(core);
-    const u32 need = 1 + (u32)(count * dim);
+    const u32 need = 2 + (u32)(count * dim);
 
     for(u32 at = FIRST; at < WORDS; at += ram[at] >> 1)
     {
@@ -115,9 +117,10 @@ bool tic_vpu_new(tic_core* core, s32 count, s32 dim, tic_vpu_batch* batch)
         else
             ram[at] = size << 1 | 1;
 
-        memset(ram + at + 1, 0, (size_t)(need - 1) * 4);
+        ram[at + 1] = (u32)count | (u32)dim << 16;
+        memset(ram + at + 2, 0, (size_t)(need - 2) * 4);
 
-        *batch = (tic_vpu_batch){.offset = (s32)(at + 1) * 4, .count = count, .dim = dim};
+        *batch = (tic_vpu_batch){.offset = (s32)(at + 2) * 4, .count = count, .dim = dim};
         settle(core);
         return true;
     }
@@ -125,11 +128,42 @@ bool tic_vpu_new(tic_core* core, s32 count, s32 dim, tic_vpu_batch* batch)
     return false;
 }
 
+// The header of the batch at offset, -1 for none there.
+static s32 headerOf(tic_core* core, s32 offset)
+{
+    if(offset % 4 || offset < (FIRST + 2) * 4 || offset >= TIC_VPU_SIZE)
+        return -1;
+
+    // a header is where the row of blocks says one is
+    const u32* ram = words(core);
+    const u32 target = (u32)offset / 4 - 2;
+
+    for(u32 at = FIRST; at < WORDS && ram[at] >> 1; at += ram[at] >> 1)
+        if(at == target)
+            return (ram[at] & 1) ? (s32)at : -1;
+        else if(at > target)
+            break;
+
+    return -1;
+}
+
+bool tic_vpu_batch_at(tic_core* core, s32 offset, tic_vpu_batch* batch)
+{
+    const s32 at = headerOf(core, offset);
+
+    if(at < 0)
+        return false;
+
+    const u32 shape = words(core)[at + 1];
+    *batch = (tic_vpu_batch){.offset = offset, .count = (s32)(shape & 0xffff), .dim = (s32)(shape >> 16)};
+    return true;
+}
+
 void tic_vpu_free(tic_core* core, const tic_vpu_batch* batch)
 {
-    const s32 at = batch->offset / 4 - 1;
+    const s32 at = headerOf(core, batch->offset);
 
-    if(at < FIRST || at >= WORDS || !(words(core)[at] & 1))
+    if(at < 0)
         return;
 
     words(core)[at] &= ~1u;
@@ -152,6 +186,19 @@ void tic_vpu_cycles(tic_core* core, u64 cycles)
 }
 
 // A component of a batch, broadcast over vectors and components it lacks.
+// Whether b broadcasts into count vectors of dim.
+static bool fitsShape(s32 count, s32 dim, const tic_vpu_batch* b)
+{
+    return tic_vpu_fits(&(tic_vpu_batch){.count = count, .dim = dim}, b);
+}
+
+// a's and b's widest dim, when the two go together, else 0
+static s32 dim2(const tic_vpu_batch* a, const tic_vpu_batch* b)
+{
+    return a->dim == b->dim || b->dim == 1 ? a->dim : a->dim == 1 ? b->dim
+                                                                  : 0;
+}
+
 static inline float at(const float* data, const tic_vpu_batch* b, s32 i, s32 j)
 {
     return data[(b->count == 1 ? 0 : i) * b->dim + (b->dim == 1 ? 0 : j)];
@@ -174,6 +221,9 @@ static inline float apply(tic_vpu_op op, float x, float y)
 
 void tic_vpu_op2(tic_core* core, tic_vpu_op op, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b)
 {
+    if(!(tic_vpu_fits(dst, a) && tic_vpu_fits(dst, b)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
     const float* y = tic_vpu_data(core, b);
@@ -187,6 +237,9 @@ void tic_vpu_op2(tic_core* core, tic_vpu_op op, const tic_vpu_batch* dst, const 
 
 void tic_vpu_opk(tic_core* core, tic_vpu_op op, const tic_vpu_batch* dst, const tic_vpu_batch* a, float k)
 {
+    if(!(tic_vpu_fits(dst, a)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
 
@@ -204,6 +257,9 @@ void tic_vpu_neg(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* 
 
 void tic_vpu_floor(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a)
 {
+    if(!(tic_vpu_fits(dst, a)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
 
@@ -216,6 +272,9 @@ void tic_vpu_floor(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch
 
 void tic_vpu_madd(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* src, float k)
 {
+    if(!(tic_vpu_fits(dst, src)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* s = tic_vpu_data(core, src);
 
@@ -228,6 +287,9 @@ void tic_vpu_madd(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch*
 
 void tic_vpu_lerp(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* to, float t)
 {
+    if(!(tic_vpu_fits(dst, to)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* s = tic_vpu_data(core, to);
 
@@ -243,6 +305,9 @@ void tic_vpu_lerp(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch*
 
 void tic_vpu_wrap(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* size)
 {
+    if(!(tic_vpu_fits(dst, size)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* s = tic_vpu_data(core, size);
 
@@ -266,6 +331,9 @@ void tic_vpu_wrap(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch*
 
 void tic_vpu_clamp(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* lo, const tic_vpu_batch* hi)
 {
+    if(!(tic_vpu_fits(dst, lo) && tic_vpu_fits(dst, hi)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* l = tic_vpu_data(core, lo);
     const float* h = tic_vpu_data(core, hi);
@@ -285,6 +353,9 @@ void tic_vpu_clamp(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch
 
 void tic_vpu_dot(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b)
 {
+    if(!(dst->dim == 1 && fitsShape(dst->count, dim2(a, b), a) && fitsShape(dst->count, dim2(a, b), b)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
     const float* y = tic_vpu_data(core, b);
@@ -305,6 +376,9 @@ void tic_vpu_dot(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* 
 
 void tic_vpu_length(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a)
 {
+    if(!(dst->dim == 1 && fitsShape(dst->count, a->dim, a)))
+        return;
+
     tic_vpu_dot(core, dst, a, a);
 
     float* out = tic_vpu_data(core, dst);
@@ -315,6 +389,9 @@ void tic_vpu_length(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batc
 
 void tic_vpu_distance(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b)
 {
+    if(!(dst->dim == 1 && fitsShape(dst->count, dim2(a, b), a) && fitsShape(dst->count, dim2(a, b), b)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
     const float* y = tic_vpu_data(core, b);
@@ -338,6 +415,9 @@ void tic_vpu_distance(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_ba
 
 void tic_vpu_normalize(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a)
 {
+    if(!(tic_vpu_fits(dst, a)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
 
@@ -359,6 +439,9 @@ void tic_vpu_normalize(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_b
 
 void tic_vpu_cross(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* b)
 {
+    if(!((dst->dim == 3 ? dim2(a, b) == 3 : dst->dim == 1 && dim2(a, b) == 2) && fitsShape(dst->count, a->dim, a) && fitsShape(dst->count, b->dim, b)))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
     const float* y = tic_vpu_data(core, b);
@@ -386,6 +469,9 @@ void tic_vpu_cross(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch
 
 void tic_vpu_matmul(tic_core* core, const tic_vpu_batch* dst, const tic_vpu_batch* a, const tic_vpu_batch* m)
 {
+    if(!(m->count == a->dim && dst->dim == m->dim && fitsShape(dst->count, a->dim, a) && dst->offset != a->offset && dst->offset != m->offset))
+        return;
+
     float* out = tic_vpu_data(core, dst);
     const float* x = tic_vpu_data(core, a);
     const float* rows = tic_vpu_data(core, m);
@@ -408,6 +494,7 @@ void tic_vpu_init_api(tic_core* core)
 {
     core->vpu.api = (tic_vpu_api){
         .alloc = tic_vpu_new,
+        .at = tic_vpu_batch_at,
         .free = tic_vpu_free,
         .data = tic_vpu_data,
         .op2 = tic_vpu_op2,

@@ -60,6 +60,8 @@ void tic_vpu_reset(tic_core* core);
 // A new batch of zeros, false when the RAM is full or the shape is wrong.
 bool tic_vpu_new(tic_core* core, s32 count, s32 dim, tic_vpu_batch* batch);
 void tic_vpu_free(tic_core* core, const tic_vpu_batch* batch);
+// The batch whose floats start at offset, false when none does.
+bool tic_vpu_batch_at(tic_core* core, s32 offset, tic_vpu_batch* batch);
 float* tic_vpu_data(tic_core* core, const tic_vpu_batch* batch);
 
 // The byte of the vVPU RAM at address (TIC_VPU_ADDR and up), NULL out of it.

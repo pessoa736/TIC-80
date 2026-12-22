@@ -624,6 +624,9 @@ static void testLuaVec(tic_mem* tic, const char* version)
              "big = nil collectgarbage() collectgarbage()\n"
              "trace(tostring(pcall(vec.batch, 1000, 2)))\n"
              "trace(peek(0x18000) + peek(0x18001) * 256 > 0)\n"
+             "local ok3, err3 = pcall(function() vec.batch(10, 2):madd(vec.batch(3, 2)) end)\n"
+             "local ok4 = pcall(function() vec.batch(10, 2):clamp(vec(0, 0, 0), 5) end)\n"
+             "trace(tostring(ok3) .. ' ' .. tostring(err3:match('go into') ~= nil) .. ' ' .. tostring(ok4))\n"
              "function TIC() end\n",
              version);
 
@@ -639,7 +642,8 @@ static void testLuaVec(tic_mem* tic, const char* version)
            "false true\n"
            "true true\n"
            "true\n"
-           "true\n");
+           "true\n"
+           "false true false\n");
 
     printf("lua vec %s ok\n", *version ? "5.5" : "5.3");
 }
@@ -668,6 +672,7 @@ static void testJsVec(tic_mem* tic)
                  "d[0] = 5; trace('' + p.get(0));\n"
                  "try { p.x; } catch (e) { trace('' + String(e).includes('batch')); }\n"
                  "let n = 0; try { const big = []; for (;;) { big.push(Vec.batch(1000, 2)); n++; } } catch (e) { trace(String(e).includes('full') + ' ' + (n >= 4)); }\n"
+                 "try { Vec.batch(10, 2).madd(Vec.batch(3, 2)); trace('fit'); } catch (e) { trace('' + String(e).includes('go into')); }\n"
                  "function TIC() {}\n",
                  Scripts[k]);
 
@@ -681,7 +686,8 @@ static void testJsVec(tic_mem* tic)
                "2000 0 8\n"
                "Vec(5, 8)\n"
                "true\n"
-               "true true\n");
+               "true true\n"
+               "true\n");
         printf("%s vec ok\n", Scripts[k]);
     }
 }

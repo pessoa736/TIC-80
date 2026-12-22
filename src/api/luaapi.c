@@ -2051,6 +2051,13 @@ static void shape2(lua_State* lua, const tic_vpu_batch* a, const tic_vpu_batch* 
     *dim = a->dim > b->dim ? a->dim : b->dim;
 }
 
+// an error unless src broadcasts into dst, which an in-place op can't grow
+static void checkFits(lua_State* lua, const tic_vpu_batch* dst, const tic_vpu_batch* src)
+{
+    if(!tic_vpu_fits(dst, src))
+        luaL_error(lua, "vectors of %dx%d don't go into %dx%d", src->count, src->dim, dst->count, dst->dim);
+}
+
 // a vector, or a scalar as a batch of one of dim 1, in a batch to free
 static tic_vpu_batch argBatch(lua_State* lua, tic_core* core, s32 index, bool* temporary)
 {
@@ -2344,6 +2351,7 @@ static int lua_vec_madd(lua_State* lua)
     tic_core* core = getLuaCore(lua);
     LuaVec* vec = checkVec(lua, 1);
     LuaVec* src = checkVec(lua, 2);
+    checkFits(lua, &vec->batch, &src->batch);
     core->vpu.api.madd(core, &vec->batch, &src->batch, (float)luaL_optnumber(lua, 3, 1));
     lua_settop(lua, 1);
     return 1;
@@ -2354,6 +2362,7 @@ static int lua_vec_lerp(lua_State* lua)
     tic_core* core = getLuaCore(lua);
     LuaVec* vec = checkVec(lua, 1);
     LuaVec* to = checkVec(lua, 2);
+    checkFits(lua, &vec->batch, &to->batch);
     core->vpu.api.lerp(core, &vec->batch, &to->batch, (float)luaL_checknumber(lua, 3));
     lua_settop(lua, 1);
     return 1;
@@ -2366,10 +2375,14 @@ static int lua_vec_wrap(lua_State* lua)
     bool temporary;
     tic_vpu_batch size = methodArg(lua, core, 2, lua_gettop(lua), &temporary);
 
+    // the core leaves the vector as it is when size doesn't fit
     core->vpu.api.wrap(core, &vec->batch, &size);
+    const tic_vpu_batch sizeShape = size;
 
     if(temporary)
         core->vpu.api.free(core, &size);
+
+    checkFits(lua, &vec->batch, &sizeShape);
 
     lua_settop(lua, 1);
     return 1;
@@ -2384,11 +2397,15 @@ static int lua_vec_clamp(lua_State* lua)
     tic_vpu_batch hi = methodArg(lua, core, 3, 3, &tmpHi);
 
     core->vpu.api.clamp(core, &vec->batch, &lo, &hi);
+    const tic_vpu_batch loShape = lo, hiShape = hi;
 
     if(tmpLo)
         core->vpu.api.free(core, &lo);
     if(tmpHi)
         core->vpu.api.free(core, &hi);
+
+    checkFits(lua, &vec->batch, &loShape);
+    checkFits(lua, &vec->batch, &hiShape);
 
     lua_settop(lua, 1);
     return 1;

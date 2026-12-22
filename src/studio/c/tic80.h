@@ -412,6 +412,134 @@ uint32_t tstamp();
 WASM_IMPORT("trace")
 // Print a string to the Console.
 void trace(const char* text, int8_t color);
+
+// ---------------------------
+//      vVPU
+// ---------------------------
+
+// A batch of count vectors of dim floats in the vVPU's own 64 KB, which the
+// cart's memory doesn't hold. A Vec names it; 0 names none. A batch of 1
+// vector, or of dim 1, broadcasts: it stands for every vector, or every
+// component. An index out of a batch, or batches that don't go together,
+// stop the cart, as an index out of an array would.
+typedef int32_t Vec;
+
+WASM_IMPORT("vec_new")
+// A batch of zeros; 0 when the vVPU RAM is full.
+Vec vec_new(int32_t count, int32_t dim);
+
+WASM_IMPORT("vec_free")
+void vec_free(Vec v);
+
+WASM_IMPORT("vec_shape")
+// Its count (which 0) or dim (which 1); 0 for no batch.
+int32_t vec_shape(Vec v, int32_t which);
+
+static inline int32_t vec_count(Vec v)
+{
+    return vec_shape(v, 0);
+}
+static inline int32_t vec_dim(Vec v)
+{
+    return vec_shape(v, 1);
+}
+
+WASM_IMPORT("vec_get")
+// Component j of vector i.
+float vec_get(Vec v, int32_t i, int32_t j);
+
+WASM_IMPORT("vec_set")
+void vec_set(Vec v, int32_t i, int32_t j, float value);
+
+WASM_IMPORT("vec_copy")
+void vec_copy(Vec v, float* floats, bool toBatch);
+
+// All count * dim floats of v, vector after vector, to floats or from them.
+static inline void vec_read(Vec v, float* floats)
+{
+    vec_copy(v, floats, false);
+}
+static inline void vec_write(Vec v, const float* floats)
+{
+    vec_copy(v, (float*)floats, true);
+}
+
+enum
+{
+    VEC_ADD,
+    VEC_SUB,
+    VEC_MUL,
+    VEC_DIV,
+    VEC_MIN,
+    VEC_MAX,
+};
+
+WASM_IMPORT("vec_op")
+// dst = a op b, component by component; dst may be a or b.
+void vec_op(int32_t op, Vec dst, Vec a, Vec b);
+
+WASM_IMPORT("vec_opk")
+// dst = a op k.
+void vec_opk(int32_t op, Vec dst, Vec a, float k);
+
+WASM_IMPORT("vec_madd")
+void vec_madd_(int32_t what, Vec dst, Vec src, float k);
+
+WASM_IMPORT("vec_do")
+void vec_do_(int32_t what, Vec dst, Vec a, Vec b);
+
+// dst += src * k: a step of movement, say, positions += velocities * dt.
+static inline void vec_madd(Vec dst, Vec src, float k)
+{
+    vec_madd_(0, dst, src, k);
+}
+// dst moves by t of the way to to.
+static inline void vec_lerp(Vec dst, Vec to, float t)
+{
+    vec_madd_(1, dst, to, t);
+}
+// dst wraps into [0, size): a screen that loops.
+static inline void vec_wrap(Vec dst, Vec size)
+{
+    vec_do_(2, dst, size, 0);
+}
+static inline void vec_clamp(Vec dst, Vec lo, Vec hi)
+{
+    vec_do_(3, dst, lo, hi);
+}
+static inline void vec_floor(Vec dst, Vec a)
+{
+    vec_do_(4, dst, a, 0);
+}
+static inline void vec_normalize(Vec dst, Vec a)
+{
+    vec_do_(5, dst, a, 0);
+}
+// These four give one float per vector: dst is a batch of dim 1.
+static inline void vec_length(Vec dst, Vec a)
+{
+    vec_do_(6, dst, a, 0);
+}
+static inline void vec_dot(Vec dst, Vec a, Vec b)
+{
+    vec_do_(7, dst, a, b);
+}
+static inline void vec_distance(Vec dst, Vec a, Vec b)
+{
+    vec_do_(8, dst, a, b);
+}
+// 3D vectors give 3D ones (dst of dim 3); 2D ones a float (dst of dim 1).
+static inline void vec_cross(Vec dst, Vec a, Vec b)
+{
+    vec_do_(9, dst, a, b);
+}
+// Each vector of a times m, a batch of a's dim vectors of dst's dim; dst
+// may be neither.
+static inline void vec_matmul(Vec dst, Vec a, Vec m)
+{
+    vec_do_(10, dst, a, m);
+}
+
 // ---------------------------
 //      C library
 // ---------------------------

@@ -1930,6 +1930,15 @@ static JSValue js_vec_unary(JSContext* ctx, JSValueConst this_val, int argc, JSV
     return result;
 }
 
+// a RangeError unless src broadcasts into dst, which an in-place op can't grow
+static JSValue jsFits(JSContext* ctx, JSValueConst this_val, const tic_vpu_batch* dst, const tic_vpu_batch* src)
+{
+    if(!tic_vpu_fits(dst, src))
+        return JS_ThrowRangeError(ctx, "vectors of %dx%d don't go into %dx%d", src->count, src->dim, dst->count, dst->dim);
+
+    return JS_DupValue(ctx, this_val);
+}
+
 static JSValue js_vec_madd(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int magic)
 {
     tic_core* core = getCore(ctx);
@@ -1944,12 +1953,13 @@ static JSValue js_vec_madd(JSContext* ctx, JSValueConst this_val, int argc, JSVa
     if(argc > 1 && JS_ToFloat64(ctx, &k, argv[1]))
         return JS_EXCEPTION;
 
+    // the core leaves a as it is when b doesn't fit
     if(magic)
         core->vpu.api.lerp(core, &a->batch, &b->batch, (float)k);
     else
         core->vpu.api.madd(core, &a->batch, &b->batch, (float)k);
 
-    return JS_DupValue(ctx, this_val);
+    return jsFits(ctx, this_val, &a->batch, &b->batch);
 }
 
 // a Vec, or numbers from index on, as a batch to free
@@ -2000,11 +2010,12 @@ static JSValue js_vec_wrap(JSContext* ctx, JSValueConst this_val, int argc, JSVa
         return JS_EXCEPTION;
 
     core->vpu.api.wrap(core, &a->batch, &size);
+    const tic_vpu_batch shape = size;
 
     if(temporary)
         core->vpu.api.free(core, &size);
 
-    return JS_DupValue(ctx, this_val);
+    return jsFits(ctx, this_val, &a->batch, &shape);
 }
 
 static JSValue js_vec_clamp(JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv)
@@ -2028,13 +2039,14 @@ static JSValue js_vec_clamp(JSContext* ctx, JSValueConst this_val, int argc, JSV
     }
 
     core->vpu.api.clamp(core, &a->batch, &lo, &hi);
+    const tic_vpu_batch loShape = lo, hiShape = hi;
 
     if(tmpLo)
         core->vpu.api.free(core, &lo);
     if(tmpHi)
         core->vpu.api.free(core, &hi);
 
-    return JS_DupValue(ctx, this_val);
+    return tic_vpu_fits(&a->batch, &loShape) ? jsFits(ctx, this_val, &a->batch, &hiShape) : jsFits(ctx, this_val, &a->batch, &loShape);
 }
 
 enum

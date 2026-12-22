@@ -5100,11 +5100,16 @@ static void onHelp_vpu(Console* console)
               "a.add(b).mul(2), p.madd(v, dt).wrap(240, 136), a.get(i), a.set(\n"
               "i, v), a.x, a.count, a.dim, and a.data, a Float32Array over it.\n"
               "\n"
+              "In C (tic80.h), a Vec names a batch outside the cart's memory:\n"
+              "  Vec p = vec_new(1000, 2); vec_write(p, floats);\n"
+              "  vec_madd(p, v, dt); vec_op(VEC_ADD, p, p, v); vec_get(p, i, j)\n"
+              "  vec_length(len, p); vec_read(p, floats); vec_free(p);\n"
+              "\n"
               "Batches live in its own 64KB, 0x18000 to 0x27FFF (help ram),\n"
               "which peek, poke and memcpy reach; its registers give the\n"
               "bytes used, free and the batches. Full, a new one is an\n"
               "error. With a clock line its clock is 10.7 MHz, a component\n"
-              "an operation touches a cycle. WASM carts reach it by peek.");
+              "an operation touches a cycle.");
 }
 
 static void onHelp_license(Console* console)

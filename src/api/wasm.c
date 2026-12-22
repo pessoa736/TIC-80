@@ -1265,9 +1265,294 @@ m3ApiRawFunction(wasmtic_mouse)
     m3ApiSuccess();
 }
 
+// The vVPU (core/vpu.h) for C and Rust. A batch is named by its offset in
+// the vVPU RAM, outside the module's memory; vec_copy moves its floats to and
+// from the module. A name that is no batch, or shapes that don't go
+// together, trap, as an index out of an array would.
+
+#define VEC_ARG(name, var)                  \
+    tic_vpu_batch var;                      \
+    if(!core->vpu.api.at(core, name, &var)) \
+        m3ApiTrap("no such vVPU batch");
+
+#define VEC_CHECK(ok) \
+    if(!(ok))         \
+        m3ApiTrap("vVPU batches that don't go together");
+
+// whether b broadcasts into count vectors of dim
+static bool vecFits(s32 count, s32 dim, const tic_vpu_batch* b)
+{
+    return tic_vpu_fits(&(tic_vpu_batch){.count = count, .dim = dim}, b);
+}
+
+// a's and b's widest dim, when the two go together, else 0
+static s32 vecDim2(const tic_vpu_batch* a, const tic_vpu_batch* b)
+{
+    return a->dim == b->dim || b->dim == 1 ? a->dim : a->dim == 1 ? b->dim
+                                                                  : 0;
+}
+
+m3ApiRawFunction(wasmtic_vec_new)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiReturnType(int32_t);
+    m3ApiGetArg(int32_t, count);
+    m3ApiGetArg(int32_t, dim);
+
+    tic_core* core = getWasmCore(runtime);
+    tic_vpu_batch batch;
+
+    m3ApiReturn(core->vpu.api.alloc(core, count, dim, &batch) ? batch.offset : 0);
+}
+
+m3ApiRawFunction(wasmtic_vec_free)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiGetArg(int32_t, name);
+
+    tic_core* core = getWasmCore(runtime);
+    tic_vpu_batch batch;
+
+    if(core->vpu.api.at(core, name, &batch))
+        core->vpu.api.free(core, &batch);
+
+    m3ApiSuccess();
+}
+
+// vec_shape(name, 0) is its count, vec_shape(name, 1) its dim; 0 for none
+m3ApiRawFunction(wasmtic_vec_shape)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiReturnType(int32_t);
+    m3ApiGetArg(int32_t, name);
+    m3ApiGetArg(int32_t, which);
+
+    tic_core* core = getWasmCore(runtime);
+    tic_vpu_batch batch;
+
+    m3ApiReturn(core->vpu.api.at(core, name, &batch) ? (which ? batch.dim : batch.count) : 0);
+}
+
+m3ApiRawFunction(wasmtic_vec_get)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiReturnType(float);
+    m3ApiGetArg(int32_t, name);
+    m3ApiGetArg(int32_t, i);
+    m3ApiGetArg(int32_t, j);
+
+    tic_core* core = getWasmCore(runtime);
+    VEC_ARG(name, batch);
+    VEC_CHECK(i >= 0 && i < batch.count && j >= 0 && j < batch.dim);
+
+    m3ApiReturn(core->vpu.api.data(core, &batch)[i * batch.dim + j]);
+}
+
+m3ApiRawFunction(wasmtic_vec_set)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiGetArg(int32_t, name);
+    m3ApiGetArg(int32_t, i);
+    m3ApiGetArg(int32_t, j);
+    m3ApiGetArg(float, value);
+
+    tic_core* core = getWasmCore(runtime);
+    VEC_ARG(name, batch);
+    VEC_CHECK(i >= 0 && i < batch.count && j >= 0 && j < batch.dim);
+
+    core->vpu.api.data(core, &batch)[i * batch.dim + j] = value;
+    m3ApiSuccess();
+}
+
+// vec_copy(name, floats, toBatch): all of a batch's floats, from or to it
+m3ApiRawFunction(wasmtic_vec_copy)
+{
+    (void)_ctx;
+    m3ApiGetArg(int32_t, name);
+    m3ApiGetArgMem(float*, floats);
+    m3ApiGetArg(int32_t, toBatch);
+
+    tic_core* core = getWasmCore(runtime);
+    VEC_ARG(name, batch);
+
+    const size_t size = sizeof(float) * (size_t)batch.count * (size_t)batch.dim;
+    m3ApiCheckMem(floats, size);
+
+    float* data = core->vpu.api.data(core, &batch);
+
+    if(toBatch)
+        memcpy(data, floats, size);
+    else
+        memcpy(floats, data, size);
+
+    m3ApiSuccess();
+}
+
+// vec_op(op, dst, a, b): dst = a op b, by components, a and b broadcast
+m3ApiRawFunction(wasmtic_vec_op)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiGetArg(int32_t, op);
+    m3ApiGetArg(int32_t, dstName);
+    m3ApiGetArg(int32_t, aName);
+    m3ApiGetArg(int32_t, bName);
+
+    tic_core* core = getWasmCore(runtime);
+    VEC_ARG(dstName, dst);
+    VEC_ARG(aName, a);
+    VEC_ARG(bName, b);
+    VEC_CHECK(op >= TIC_VPU_ADD && op <= TIC_VPU_MAX && tic_vpu_fits(&dst, &a) && tic_vpu_fits(&dst, &b));
+
+    core->vpu.api.op2(core, (tic_vpu_op)op, &dst, &a, &b);
+    m3ApiSuccess();
+}
+
+// vec_opk(op, dst, a, k): dst = a op k
+m3ApiRawFunction(wasmtic_vec_opk)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiGetArg(int32_t, op);
+    m3ApiGetArg(int32_t, dstName);
+    m3ApiGetArg(int32_t, aName);
+    m3ApiGetArg(float, k);
+
+    tic_core* core = getWasmCore(runtime);
+    VEC_ARG(dstName, dst);
+    VEC_ARG(aName, a);
+    VEC_CHECK(op >= TIC_VPU_ADD && op <= TIC_VPU_MAX && tic_vpu_fits(&dst, &a));
+
+    core->vpu.api.opk(core, (tic_vpu_op)op, &dst, &a, k);
+    m3ApiSuccess();
+}
+
+// what vec_madd and vec_do do, as tic80.h numbers them
+enum
+{
+    VEC_MADD,
+    VEC_LERP,
+    VEC_WRAP,
+    VEC_CLAMP,
+    VEC_FLOOR,
+    VEC_NORMALIZE,
+    VEC_LENGTH,
+    VEC_DOT,
+    VEC_DISTANCE,
+    VEC_CROSS,
+    VEC_MATMUL,
+};
+
+// vec_madd(what, dst, src, k): dst += src * k, or dst moves t = k to src
+m3ApiRawFunction(wasmtic_vec_madd)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiGetArg(int32_t, what);
+    m3ApiGetArg(int32_t, dstName);
+    m3ApiGetArg(int32_t, srcName);
+    m3ApiGetArg(float, k);
+
+    tic_core* core = getWasmCore(runtime);
+    VEC_ARG(dstName, dst);
+    VEC_ARG(srcName, src);
+    VEC_CHECK((what == VEC_MADD || what == VEC_LERP) && tic_vpu_fits(&dst, &src));
+
+    if(what == VEC_LERP)
+        core->vpu.api.lerp(core, &dst, &src, k);
+    else
+        core->vpu.api.madd(core, &dst, &src, k);
+
+    m3ApiSuccess();
+}
+
+// vec_do(what, dst, a, b): the rest; b is 0 for those that take one batch
+m3ApiRawFunction(wasmtic_vec_do)
+{
+    (void)_ctx;
+    (void)_mem;
+    m3ApiGetArg(int32_t, what);
+    m3ApiGetArg(int32_t, dstName);
+    m3ApiGetArg(int32_t, aName);
+    m3ApiGetArg(int32_t, bName);
+
+    tic_core* core = getWasmCore(runtime);
+    VEC_ARG(dstName, dst);
+    VEC_ARG(aName, a);
+
+    tic_vpu_batch b = a;
+
+    if(what == VEC_CLAMP || what == VEC_DOT || what == VEC_DISTANCE || what == VEC_CROSS || what == VEC_MATMUL)
+        VEC_CHECK(core->vpu.api.at(core, bName, &b));
+
+    const s32 dim = vecDim2(&a, &b);
+    const bool pair = vecFits(dst.count, a.dim, &a) && vecFits(dst.count, b.dim, &b);
+
+    switch(what)
+    {
+        case VEC_WRAP:
+            VEC_CHECK(tic_vpu_fits(&dst, &a));
+            core->vpu.api.wrap(core, &dst, &a);
+            break;
+        case VEC_CLAMP:
+            VEC_CHECK(tic_vpu_fits(&dst, &a) && tic_vpu_fits(&dst, &b));
+            core->vpu.api.clamp(core, &dst, &a, &b);
+            break;
+        case VEC_FLOOR:
+            VEC_CHECK(tic_vpu_fits(&dst, &a));
+            core->vpu.api.floor(core, &dst, &a);
+            break;
+        case VEC_NORMALIZE:
+            VEC_CHECK(tic_vpu_fits(&dst, &a));
+            core->vpu.api.normalize(core, &dst, &a);
+            break;
+        case VEC_LENGTH:
+            VEC_CHECK(dst.dim == 1 && pair);
+            core->vpu.api.length(core, &dst, &a);
+            break;
+        case VEC_DOT:
+        case VEC_DISTANCE:
+            VEC_CHECK(dst.dim == 1 && dim && pair);
+            (what == VEC_DOT ? core->vpu.api.dot : core->vpu.api.distance)(core, &dst, &a, &b);
+            break;
+        case VEC_CROSS:
+            VEC_CHECK((dst.dim == 3 ? dim == 3 : dst.dim == 1 && dim == 2) && pair);
+            core->vpu.api.cross(core, &dst, &a, &b);
+            break;
+        case VEC_MATMUL:
+            VEC_CHECK(b.count == a.dim && dst.dim == b.dim && pair && dst.offset != a.offset && dst.offset != b.offset);
+            core->vpu.api.matmul(core, &dst, &a, &b);
+            break;
+        default:
+            m3ApiTrap("no such vVPU operation");
+    }
+
+    m3ApiSuccess();
+}
+
+#undef VEC_ARG
+#undef VEC_CHECK
+
 M3Result linkTicAPI(IM3Module module)
 {
     M3Result result = m3Err_none;
+    // the vVPU
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_new", "i(ii)", &wasmtic_vec_new)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_free", "v(i)", &wasmtic_vec_free)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_shape", "i(ii)", &wasmtic_vec_shape)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_get", "f(iii)", &wasmtic_vec_get)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_set", "v(iiif)", &wasmtic_vec_set)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_copy", "v(i*i)", &wasmtic_vec_copy)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_op", "v(iiii)", &wasmtic_vec_op)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_opk", "v(iiif)", &wasmtic_vec_opk)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_madd", "v(iiif)", &wasmtic_vec_madd)));
+    _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "vec_do", "v(iiii)", &wasmtic_vec_do)));
+
     _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "btn", "i(i)", &wasmtic_btn)));
     _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "btnp", "i(iii)", &wasmtic_btnp)));
     _(SuppressLookupFailure(m3_LinkRawFunction(module, "env", "btnr", "i(i)", &wasmtic_btnr)));
