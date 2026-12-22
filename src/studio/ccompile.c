@@ -522,7 +522,7 @@ bool ccompile_needed(const tic_cartridge* cart, const tic_script* main)
 // ---------------------------------------------------------------------------
 // The compiler, as a process of the PC
 
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__) || defined(BAREMETALPI) || defined(_3DS) || defined(__SWITCH__) || defined(__TIC_LIBRETRO__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__) || defined(BAREMETALPI) || defined(_3DS) || defined(__3DS__) || defined(__SWITCH__) || defined(__vita__) || defined(__TIC_LIBRETRO__)
 #define CCOMPILE_NO_PROCESS
 #endif
 
