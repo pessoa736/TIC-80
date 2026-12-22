@@ -15,7 +15,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [5. Vários scripts: motor](#5-vários-scripts-num-cart-motor-fork) | Pronto no `fork` | Não |
 | [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore e git sem tela prontos; falta login e tela | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
-| [8. vVPU](#8-vvpu-fork) | Protótipo rodou | Pouco provável |
+| [8. vVPU](#8-vvpu-fork) | Núcleo, Lua, JS e TypeScript prontos no `fork` | Pouco provável |
 | [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | vCPU pronta no `fork`; falta a vVPU | Não |
 | [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | Tela do cartão e editor de um arquivo prontos no `fork` | Não |
 | [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
@@ -191,15 +191,18 @@ O C (etapa 14) já fez a parte comum: o hash da fonte no módulo, o compilador c
 
 Operações em C sobre lotes de vetores: `count` vetores de `dim` componentes em `float`. No teste, mover 10 mil pontos em Lua caiu de 0,40 ms para 0,003 ms.
 
-- [ ] RAM própria de 64 KB, de `0x18000` a `0x27FFF`, com os registradores nos primeiros 64 bytes
-- [ ] `peek`, `poke` e `memcpy` aceitam endereços até `0x27FFF`
-- [ ] Criar um lote com a RAM cheia dá erro
-- [ ] Núcleo em C: contas, `madd`, `lerp`, `wrap`, `clamp`, produto escalar e vetorial, comprimento, distância, normalizar e matriz
-- [ ] Lua: `vec(1, 2, 3)`, com operadores
-- [ ] JS e TypeScript: `new Vec(1, 2, 3)`, com `Vec<3>` no `tic80.d.ts`
-- [ ] Rust: `V([1.0, 2.0])`
+- [x] RAM própria de 64 KB, de `0x18000` a `0x27FFF`, com os registradores nos primeiros 64 bytes (bytes usados, livres e lotes)
+- [x] `peek`, `poke`, `memcpy` e `memset` aceitam endereços até `0x27FFF`
+- [x] Criar um lote com a RAM cheia dá erro
+- [x] Nos carts WASM (C e Rust), a vVPU fica fora da memória do módulo e é usada pela API (decidido em 22/12)
+- [x] Núcleo em C: contas com broadcast, `madd`, `lerp`, `wrap`, `clamp`, produto escalar e vetorial, comprimento, distância, normalizar e matriz
+- [x] Clock da vVPU de 10,7 MHz junto com o da vCPU: cada componente que uma operação toca é um ciclo
+- [x] Lua 5.3 e 5.5: `vec(1, 2, 3)`, `vec{{...}}`, `vec.batch(n, dim, ...)`, com operadores; o coletor do Lua libera o lote
+- [x] JS e TypeScript: `new Vec(1, 2, 3)`, `Vec.batch(...)`, métodos no lugar dos operadores, `data` como `Float32Array`, e `Vec<N>` no `tic80.d.ts`
+- [ ] C e Rust: a API da vVPU no `tic80.h` e no `tic80.rs`
+- [ ] Comandos pelos registradores, para as linguagens sem a API
 - [ ] Funções de desenho e de mapa aceitam um vetor no lugar de `x, y`
-- [ ] Help: a área nova em `help ram` e as funções em `help api`
+- [x] Help: a área nova em `help ram` e as funções em `help vpu`
 
 **Pronto quando** o mesmo exemplo de partículas roda em Lua, JS, TypeScript e Rust.
 
