@@ -268,7 +268,7 @@ O `os` e o `io` do código antigo não voltam: davam ao cart acesso à máquina 
 - [x] Nada de `os.execute`, `os.exit`, `os.remove`, `os.rename`, `os.getenv`, `os.tmpname`, `os.setlocale`, nem `io.open` fora do cart, `io.popen`, `io.write` ou `io.input`
 - [x] Lua 5.3 e Lua 5.5
 - [x] Help: `help files`
-- [ ] JS e TypeScript lerem os arquivos de dados também
+- [x] JS e TypeScript leem os arquivos de dados com `readFile("levels.txt")`, que dá o texto ou `undefined`
 
 Já feito no `fork`, pelo mesmo princípio, e que fica só no fork:
 
