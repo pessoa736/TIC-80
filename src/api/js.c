@@ -183,8 +183,102 @@ static void closeJavascript(tic_mem* tic)
 
 static JSValue throwError(JSContext* ctx, const char* message);
 
+static bool jsVecBatch(JSValueConst value, tic_vpu_batch* batch);
+
+typedef JSValue (*JsApiFunc)(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv);
+
+enum
+{
+    JS_POINT_ARGS = 32,
+};
+
+// The draw and map functions take a Vec where they take x and y, and a
+// batch of them to do it at each. at gives where each point's x is, once
+// the points before it are numbers; a batch goes only where a function takes
+// one point. True when it called fn itself, with *result what to return.
+static bool jsVecArgs(JSContext* ctx, JsApiFunc fn, JSValueConst this_val, s32 argc, JSValueConst* argv, const char* at, JSValue* result)
+{
+    bool any = false;
+
+    for(s32 k = 0; k < argc && !any; k++)
+        any = JS_IsObject(argv[k]);
+
+    if(!any || argc > JS_POINT_ARGS - 4)
+        return false;
+
+    // QuickJS gives a function at least as many arguments as it declares
+    JSValueConst args[JS_POINT_ARGS];
+    s32 count = argc;
+
+    for(s32 k = 0; k < JS_POINT_ARGS; k++)
+        args[k] = k < argc ? argv[k] : JS_UNDEFINED;
+
+    for(const char* p = at; *p; p++)
+    {
+        const s32 index = *p - '1';
+        tic_vpu_batch batch;
+
+        if(index >= count || !jsVecBatch(args[index], &batch))
+            continue;
+
+        tic_core* core = getCore(ctx);
+        const float* data = core->vpu.api.data(core, &batch);
+
+        if(batch.dim < 2)
+        {
+            *result = JS_ThrowRangeError(ctx, "a point takes a Vec of 2 or more");
+            return true;
+        }
+
+        if(batch.count == 1)
+        {
+            memmove(args + index + 2, args + index + 1, sizeof(JSValueConst) * (size_t)(JS_POINT_ARGS - index - 2));
+            args[index] = JS_NewFloat64(ctx, data[0]);
+            args[index + 1] = JS_NewFloat64(ctx, data[1]);
+            count++;
+            continue;
+        }
+
+        if(at[1])
+        {
+            *result = JS_ThrowRangeError(ctx, "a point takes a Vec, not a batch of %d", batch.count);
+            return true;
+        }
+
+        JSValueConst each[JS_POINT_ARGS];
+        memcpy(each, args, sizeof each);
+        memmove(each + index + 2, each + index + 1, sizeof(JSValueConst) * (size_t)(JS_POINT_ARGS - index - 2));
+
+        for(s32 i = 0; i < batch.count; i++)
+        {
+            each[index] = JS_NewFloat64(ctx, data[i * batch.dim]);
+            each[index + 1] = JS_NewFloat64(ctx, data[i * batch.dim + 1]);
+
+            JSValue value = fn(ctx, this_val, count + 1, each);
+
+            if(JS_IsException(value))
+            {
+                *result = value;
+                return true;
+            }
+
+            JS_FreeValue(ctx, value);
+        }
+
+        *result = JS_UNDEFINED;
+        return true;
+    }
+
+    *result = fn(ctx, this_val, count, args);
+    return true;
+}
+
 static JSValue js_print(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_print, this_val, argc, argv, "2", &points))
+        return points;
+
     (void)this_val;
 
     if(argc == 0)
@@ -226,6 +320,10 @@ static JSValue js_cls(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueCo
 
 static JSValue js_pix(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_pix, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 2)
@@ -252,6 +350,10 @@ static JSValue js_pix(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueCo
 
 static JSValue js_line(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_line, this_val, argc, argv, "13", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 5)
@@ -273,6 +375,10 @@ static JSValue js_line(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
 
 static JSValue js_rect(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_rect, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 5)
@@ -293,6 +399,10 @@ static JSValue js_rect(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
 
 static JSValue js_rectb(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_rectb, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 5)
@@ -349,6 +459,10 @@ static JSValue js_rrectb(JSContext* ctx, JSValueConst this_val, s32 argc, JSValu
 
 static JSValue js_spr(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_spr, this_val, argc, argv, "2", &points))
+        return points;
+
     (void)this_val;
     static u8 colors[TIC_PALETTE_SIZE];
     s32 count = 0;
@@ -620,6 +734,10 @@ static void remapCallback(void* data, s32 x, s32 y, RemapResult* result)
 
 static JSValue js_map(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_map, this_val, argc, argv, "15", &points))
+        return points;
+
     (void)this_val;
     s32 x = getInteger2(ctx, argv[0], 0);
     s32 y = getInteger2(ctx, argv[1], 0);
@@ -669,6 +787,10 @@ static JSValue js_map(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueCo
 
 static JSValue js_mget(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_mget, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 2)
@@ -686,6 +808,10 @@ static JSValue js_mget(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
 
 static JSValue js_mset(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_mset, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 3)
@@ -922,6 +1048,10 @@ static JSValue js_exit(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
 
 static JSValue js_font(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_font, this_val, argc, argv, "2", &points))
+        return points;
+
     (void)argc;
     (void)this_val;
     tic_core* core = getCore(ctx);
@@ -972,6 +1102,10 @@ static JSValue js_mouse(JSContext* ctx, JSValueConst this_val, s32 argc, JSValue
 
 static JSValue js_circ(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_circ, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 4)
@@ -992,6 +1126,10 @@ static JSValue js_circ(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
 
 static JSValue js_circb(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_circb, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 4)
@@ -1012,6 +1150,10 @@ static JSValue js_circb(JSContext* ctx, JSValueConst this_val, s32 argc, JSValue
 
 static JSValue js_elli(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_elli, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 5)
@@ -1033,6 +1175,10 @@ static JSValue js_elli(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
 
 static JSValue js_ellib(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_ellib, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 5)
@@ -1074,6 +1220,10 @@ static JSValue js_paint(JSContext* ctx, JSValueConst this_val, s32 argc, JSValue
 
 static JSValue js_tri(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_tri, this_val, argc, argv, "135", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 7)
@@ -1096,6 +1246,10 @@ static JSValue js_tri(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueCo
 
 static JSValue js_trib(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_trib, this_val, argc, argv, "135", &points))
+        return points;
+
     (void)this_val;
 
     if(argc < 7)
@@ -1226,6 +1380,10 @@ static JSValue js_ttri(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
 
 static JSValue js_clip(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueConst* argv)
 {
+    JSValue points;
+    if(jsVecArgs(ctx, js_clip, this_val, argc, argv, "1", &points))
+        return points;
+
     (void)argc;
     (void)this_val;
     s32 x = getInteger(ctx, argv[0]);
@@ -1788,6 +1946,16 @@ static void vecFinalize(JSRuntime* rt, JSValueConst value)
 static JsVec* toJsVec(JSValueConst value)
 {
     return JS_GetOpaque(value, VecClass);
+}
+
+static bool jsVecBatch(JSValueConst value, tic_vpu_batch* batch)
+{
+    JsVec* vec = JS_IsObject(value) ? toJsVec(value) : NULL;
+
+    if(vec)
+        *batch = vec->batch;
+
+    return vec;
 }
 
 static JSValue newJsVec(JSContext* ctx, s32 count, s32 dim, JsVec** out)

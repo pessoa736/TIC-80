@@ -247,8 +247,72 @@ static s32 lua_paint(lua_State* lua)
     return 0;
 }
 
+static bool luaVecBatch(lua_State* lua, s32 index, tic_vpu_batch* batch);
+
+// The draw and map functions take a vector, vec(x, y), where they take x and
+// y, and a batch of vectors to do it at each. at gives where each point's x
+// is, once the points before it are numbers; a batch goes only where a
+// function takes one point. True when it called fn for each vector itself.
+static bool vecArgs(lua_State* lua, lua_CFunction fn, const char* at)
+{
+    for(const char* p = at; *p; p++)
+    {
+        const s32 index = *p - '0';
+        tic_vpu_batch batch;
+
+        if(lua_type(lua, index) != LUA_TUSERDATA || !luaVecBatch(lua, index, &batch))
+            continue;
+
+        tic_core* core = getLuaCore(lua);
+        const float* data = core->vpu.api.data(core, &batch);
+
+        if(batch.dim < 2)
+            luaL_error(lua, "a point takes a vector of 2 or more");
+
+        if(batch.count == 1)
+        {
+            lua_pushnumber(lua, data[0]);
+            lua_replace(lua, index);
+            lua_pushnumber(lua, data[1]);
+            lua_insert(lua, index + 1);
+            continue;
+        }
+
+        if(at[1])
+            luaL_error(lua, "a point takes a vector, not a batch of %d", batch.count);
+
+        // the userdata stays on the stack, so the batch stays where it is
+        const s32 top = lua_gettop(lua);
+
+        for(s32 i = 0; i < batch.count; i++)
+        {
+            // fn as it was registered, with the core for its upvalue
+            lua_pushlightuserdata(lua, core);
+            lua_pushcclosure(lua, fn, 1);
+
+            for(s32 k = 1; k <= top; k++)
+                if(k == index)
+                {
+                    lua_pushnumber(lua, data[i * batch.dim]);
+                    lua_pushnumber(lua, data[i * batch.dim + 1]);
+                }
+                else
+                    lua_pushvalue(lua, k);
+
+            lua_call(lua, top + 1, 0);
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
 static s32 lua_pix(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_pix, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top >= 2)
@@ -278,6 +342,9 @@ static s32 lua_pix(lua_State* lua)
 
 static s32 lua_line(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_line, "13"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 5)
@@ -301,6 +368,9 @@ static s32 lua_line(lua_State* lua)
 
 static s32 lua_rect(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_rect, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 5)
@@ -324,6 +394,9 @@ static s32 lua_rect(lua_State* lua)
 
 static s32 lua_rectb(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_rectb, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 5)
@@ -397,6 +470,9 @@ static s32 lua_rrectb(lua_State* lua)
 
 static s32 lua_circ(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_circ, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 4)
@@ -419,6 +495,9 @@ static s32 lua_circ(lua_State* lua)
 
 static s32 lua_circb(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_circb, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 4)
@@ -441,6 +520,9 @@ static s32 lua_circb(lua_State* lua)
 
 static s32 lua_elli(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_elli, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 5)
@@ -464,6 +546,9 @@ static s32 lua_elli(lua_State* lua)
 
 static s32 lua_ellib(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_ellib, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 5)
@@ -487,6 +572,9 @@ static s32 lua_ellib(lua_State* lua)
 
 static s32 lua_tri(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_tri, "135"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 7)
@@ -511,6 +599,9 @@ static s32 lua_tri(lua_State* lua)
 
 static s32 lua_trib(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_trib, "135"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 7)
@@ -680,6 +771,9 @@ static s32 lua_ttri(lua_State* lua)
 
 static s32 lua_clip(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_clip, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 0)
@@ -792,6 +886,9 @@ static s32 lua_btn(lua_State* lua)
 
 static s32 lua_spr(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_spr, "2"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     s32 index = 0;
@@ -874,6 +971,9 @@ static s32 lua_spr(lua_State* lua)
 
 static s32 lua_mget(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_mget, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 2)
@@ -896,6 +996,9 @@ static s32 lua_mget(lua_State* lua)
 
 static s32 lua_mset(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_mset, "1"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top == 3)
@@ -939,6 +1042,9 @@ static void remapCallback(void* data, s32 x, s32 y, RemapResult* result)
 
 static s32 lua_map(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_map, "15"))
+        return 0;
+
     s32 x = 0;
     s32 y = 0;
     s32 w = TIC_MAP_SCREEN_WIDTH;
@@ -1405,6 +1511,9 @@ static const char* printString(lua_State* lua, s32 index)
 
 static s32 lua_font(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_font, "2"))
+        return 0;
+
     tic_core* core = getLuaCore(lua);
     tic_mem* tic = (tic_mem*)core;
     s32 top = lua_gettop(lua);
@@ -1471,6 +1580,9 @@ static s32 lua_font(lua_State* lua)
 
 static s32 lua_print(lua_State* lua)
 {
+    if(vecArgs(lua, (lua_CFunction)lua_print, "2"))
+        return 0;
+
     s32 top = lua_gettop(lua);
 
     if(top >= 1)
@@ -2029,6 +2141,16 @@ static LuaVec* pushVec(lua_State* lua, tic_core* core, s32 count, s32 dim)
 static LuaVec* toVec(lua_State* lua, s32 index)
 {
     return luaL_testudata(lua, index, VEC_META);
+}
+
+static bool luaVecBatch(lua_State* lua, s32 index, tic_vpu_batch* batch)
+{
+    LuaVec* vec = toVec(lua, index);
+
+    if(vec)
+        *batch = vec->batch;
+
+    return vec;
 }
 
 static LuaVec* checkVec(lua_State* lua, s32 index)

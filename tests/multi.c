@@ -627,6 +627,10 @@ static void testLuaVec(tic_mem* tic, const char* version)
              "local ok3, err3 = pcall(function() vec.batch(10, 2):madd(vec.batch(3, 2)) end)\n"
              "local ok4 = pcall(function() vec.batch(10, 2):clamp(vec(0, 0, 0), 5) end)\n"
              "trace(tostring(ok3) .. ' ' .. tostring(err3:match('go into') ~= nil) .. ' ' .. tostring(ok4))\n"
+             "cls(0) pix(vec(3, 4), 5) pix(vec{{1, 1}, {2, 2}, {3, 3}}, 7) line(vec(0, 10), vec(4, 10), 9) rect(vec(20, 20), 2, 2, 6)\n"
+             "mset(vec(1, 2), 33) circ(vec.batch(2, 2, 50, 50), 1, 4)\n"
+             "trace(pix(3, 4) .. pix(1, 1) .. pix(3, 3) .. pix(2, 10) .. pix(vec(21, 21)) .. mget(1, 2) .. pix(50, 51))\n"
+             "trace(tostring(pcall(line, vec{{0, 0}, {1, 1}}, vec(1, 1), 1)) .. ' ' .. tostring(pcall(pix, vec.batch(2, 1), 1)))\n"
              "function TIC() end\n",
              version);
 
@@ -643,7 +647,9 @@ static void testLuaVec(tic_mem* tic, const char* version)
            "true true\n"
            "true\n"
            "true\n"
-           "false true false\n");
+           "false true false\n"
+           "57796334\n"
+           "false false\n");
 
     printf("lua vec %s ok\n", *version ? "5.5" : "5.3");
 }
@@ -673,6 +679,10 @@ static void testJsVec(tic_mem* tic)
                  "try { p.x; } catch (e) { trace('' + String(e).includes('batch')); }\n"
                  "let n = 0; try { const big = []; for (;;) { big.push(Vec.batch(1000, 2)); n++; } } catch (e) { trace(String(e).includes('full') + ' ' + (n >= 4)); }\n"
                  "try { Vec.batch(10, 2).madd(Vec.batch(3, 2)); trace('fit'); } catch (e) { trace('' + String(e).includes('go into')); }\n"
+                 "cls(0); pix(new Vec(3, 4), 5); pix(new Vec([[1, 1], [2, 2], [3, 3]]), 7); line(new Vec(0, 10), new Vec(4, 10), 9); rect(new Vec(20, 20), 2, 2, 6);\n"
+                 "mset(new Vec(1, 2), 33); circ(Vec.batch(2, 2, 50, 50), 1, 4);\n"
+                 "trace('' + pix(3, 4) + pix(1, 1) + pix(3, 3) + pix(2, 10) + pix(new Vec(21, 21)) + mget(1, 2) + pix(50, 51));\n"
+                 "try { line(new Vec([[0, 0], [1, 1]]), new Vec(1, 1), 1); trace('drew'); } catch (e) { trace('' + String(e).includes('batch')); }\n"
                  "function TIC() {}\n",
                  Scripts[k]);
 
@@ -687,6 +697,8 @@ static void testJsVec(tic_mem* tic)
                "Vec(5, 8)\n"
                "true\n"
                "true true\n"
+               "true\n"
+               "57796334\n"
                "true\n");
         printf("%s vec ok\n", Scripts[k]);
     }

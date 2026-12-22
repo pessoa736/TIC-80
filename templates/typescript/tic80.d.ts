@@ -112,6 +112,26 @@ declare function reset(): void;
  * This fork's vVPU: count vectors of dim floats, in its own 64 KB RAM. A vector is a batch of one,
  * a matrix a batch whose vectors are its rows. N is the dimension, for reading the code.
  */
+// The draw and map functions take a Vec where they take x and y; a batch
+// of vectors draws at each, where a function takes one point.
+declare function pix(p: Vec, color: Color): void;
+declare function pix(p: Vec): Color;
+declare function line(p0: Vec, p1: Vec, color: Color): void;
+declare function rect(p: Vec, w: number, h: number, color: Color): void;
+declare function rectb(p: Vec, w: number, h: number, color: Color): void;
+declare function circ(p: Vec, radius: number, color: Color): void;
+declare function circb(p: Vec, radius: number, color: Color): void;
+declare function elli(p: Vec, a: number, b: number, color: Color): void;
+declare function ellib(p: Vec, a: number, b: number, color: Color): void;
+declare function tri(p1: Vec, p2: Vec, p3: Vec, color: Color): void;
+declare function trib(p1: Vec, p2: Vec, p3: Vec, color: Color): void;
+declare function clip(p: Vec, width: number, height: number): void;
+declare function spr(id: number, p: Vec, colorkey?: ColorKey, scale?: number, flip?: number, rotate?: number, w?: number, h?: number): void;
+declare function print(text: unknown, p: Vec, color?: Color, fixed?: boolean, scale?: number, smallfont?: boolean): number;
+declare function font(text: unknown, p: Vec, chromakey: ColorKey, char_width: number, char_height: number, fixed?: boolean, scale?: number, alt?: boolean): number;
+declare function mget(p: Vec): number;
+declare function mset(p: Vec, tile_id: number): void;
+
 declare class Vec<N extends number = number> {
     constructor(...components: number[]);
     constructor(components: number[] | number[][]);
