@@ -16,7 +16,7 @@ Revisado em 21 de dezembro de 2026. O `main` está no commit `3f80fb39` do ofici
 | [6. Projeto num repo git](#6-projeto-num-repo-git-fork) | Cart como árvore e git sem tela prontos; falta login e tela | Não |
 | [7. Rust](#7-rust-fork) | Protótipo rodou | Pouco provável |
 | [8. vVPU](#8-vvpu-fork) | Pronta no `fork`, menos o Rust | Pouco provável |
-| [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | vCPU pronta no `fork`; falta a vVPU | Não |
+| [9. Clock de console antigo](#9-clock-de-console-antigo-fork) | vCPU e vVPU prontas no `fork`; faltam Rust, C e Rhai | Não |
 | [10. Vários scripts: interface](#10-vários-scripts-num-cart-interface-fork) | Tela do cartão e editor de um arquivo prontos no `fork` | Não |
 | [10b. Sugestões, tipos e checagem no editor](#10b-sugestões-tipos-e-checagem-no-editor-fork) | A começar | Não |
 | [11. io e os do fantasy computer](#11-io-e-os-só-do-fantasy-computer-fork) | Pronto no `fork` (Lua) | Não |
@@ -219,7 +219,7 @@ Só neste fork: o oficial [recusou limite de CPU](https://github.com/nesbox/TIC-
 - [x] Cart novo (`new`) nasce com a linha `clock: 3.58`, nas linguagens que contam
 - [x] Linguagem sem contador ignora a linha, com um aviso no console
 - [x] Help: `help spec`
-- [ ] vVPU de 10,7 MHz, como o Super FX: cada conta num componente é um ciclo, 178.333 por quadro (com a etapa 8)
+- [x] vVPU de 10,7 MHz, como o Super FX: cada conta num componente é um ciclo, 178.333 por quadro (com a etapa 8)
 - [ ] Rhai (contador de operações), quando ele chegar
 - [ ] Rust e C: um contador posto no WASM ao compilar
 
@@ -296,7 +296,7 @@ Por último, porque nada depende dele. Custa 2,2 MB, exige cargo na build e é d
 Cada etapa já atualiza o `help` da sua parte. No fim, uma revisão no `main` confere tudo junto:
 
 - [ ] `help spec`: linguagens novas, vVPU e clocks
-- [ ] `help ram`: a RAM da vVPU
+- [x] `help ram`: a RAM da vVPU
 - [ ] `help api`: as funções da vVPU
 - [ ] `help commands`: os comandos de git
 - [ ] `help keys` e `help hotkeys`: a tela de git e as abas de arquivo
