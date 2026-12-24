@@ -140,29 +140,17 @@ Pronto em Lua, JS e TypeScript, e na vVPU.
 
 ### 10b. Sugestões, tipos e checagem no editor (`fork`)
 
-Para todas as linguagens. **Desempenho vem primeiro**: nada disso pode travar a digitação nem o Ctrl+R.
+A caixa de sugestões e a cor dos tipos já estão prontas (veja o [CHANGELOG](CHANGELOG.md#sugestões-e-tipos-no-editor)). Falta a checagem. **Desempenho vem primeiro**: nada disso pode travar a digitação nem o Ctrl+R.
 
-A caixa de sugestões:
-
-- [ ] Abre enquanto se digita e sugere funções da API (com os parâmetros), variáveis e funções do cart, o que vem dos arquivos do `require` e as palavras-chave da linguagem
-- [ ] Pequena: poucas linhas, logo abaixo do cursor, sem cobrir a linha que se está escrevendo; Tab ou Enter aceita, Esc fecha
-- [ ] A lista sai de um índice do cart refeito em segundo plano, só das linhas que mudaram
-
-Os tipos:
-
-- [ ] Nomes de tipo (`number`, `string`, interfaces, classes, enums) na cor 11 da paleta, o ciano claro, como uma cor nova do tema do editor
-- [ ] Tipo escrito na variável (TypeScript) ou em comentário: `---@type number` e `---@class` no Lua, como o LuaLS lê, e `/** @type {number} */` no JS
-
-A checagem:
-
+- [ ] Índice da caixa refeito numa thread em segundo plano (hoje é refeito na própria thread, no máximo a cada 10 ticks e só se o texto mudou: uns 2 ms num cart de 64 KB)
 - [ ] TypeScript conferido por inteiro, com o compilador do TypeScript rodando numa thread própria, depois de uma pausa na digitação, e mostrando os erros na margem do editor
 - [ ] Nível de cada alerta por metadata, como num eslint: `-- check: unused=warn, implicit-any=off, strict=error` no cabeçalho
 - [ ] Ligar a um language server quando houver um instalado no PC, começando pelo LuaLS no Lua: o TIC-80 abre o programa e passa os arquivos do cart como documentos em memória
 - [ ] No celular, sem language server, a caixa e as cores continuam; a checagem completa do TypeScript fica desligada por padrão, ligável nas opções
 - [ ] Medir: quanto tempo leva a checagem de um cart de 64 KB no PC e no celular, e quanta memória ela usa
-- [ ] Help: a caixa, a cor dos tipos e a linha `check:`
+- [ ] Help: a linha `check:`
 
-**Pronto quando** um erro de tipo aparece na margem sem travar a digitação, e a caixa sugere uma função de outro arquivo.
+**Pronto quando** um erro de tipo aparece na margem sem travar a digitação, e a caixa sugere uma função de outro arquivo (a segunda parte já é verdade).
 
 ### 12. Rhai (`fork`)
 

@@ -352,11 +352,11 @@ O `os` e o `io` do código antigo não voltam, porque davam acesso à máquina. 
 
 ## Sugestões, tipos e checagem no editor
 
-O TypeScript do fork hoje não confere tipos: o Sucrase só apaga o que é tipo. O editor vai ganhar três coisas, para todas as linguagens, sempre com o desempenho em primeiro lugar.
+O TypeScript do fork hoje não confere tipos: o Sucrase só apaga o que é tipo. O editor ganha três coisas, para todas as linguagens, sempre com o desempenho em primeiro lugar. As duas primeiras já estão no `fork` (veja o [CHANGELOG](CHANGELOG.md)); falta a checagem.
 
-**Caixa de sugestões.** Enquanto se digita, uma caixa pequena, de poucas linhas e logo abaixo do cursor, sugere funções da API com os parâmetros, variáveis e funções do cart, o que vem dos arquivos do `require` e as palavras-chave. A lista sai de um índice do cart refeito em segundo plano, só nas linhas que mudaram.
+**Caixa de sugestões.** Enquanto se digita, uma caixa pequena, de poucas linhas e logo abaixo do cursor, sugere funções da API com os parâmetros, variáveis e funções do cart, o que vem dos arquivos do `require` e as palavras-chave. A lista sai de um índice do cart, refeito no máximo a cada 10 ticks e só quando o texto muda (uns 2 ms num cart de 64 KB). Abre com duas letras ou um ponto, ou com Ctrl+Space; Tab ou Enter aceitam, Esc fecha. Fica pronta; mover a reconstrução para uma thread é o que resta.
 
-**Cor de tipo.** Nomes de tipo ganham uma cor nova no tema do editor: a cor 11 da paleta, o ciano claro. Dá para escrever o tipo na variável, no TypeScript, ou em comentário: `---@type number` no Lua, como o LuaLS lê, e `/** @type {number} */` no JS.
+**Cor de tipo.** Pronta. Nomes de tipo ganham uma cor nova no tema do editor: a cor 11 da paleta, o ciano claro. Dá para escrever o tipo na variável, no TypeScript, ou em comentário: `---@type number` no Lua, como o LuaLS lê, e `/** @type {number} */` no JS.
 
 **Checagem.** O TypeScript é conferido por inteiro, com o compilador do TypeScript numa thread própria, depois de uma pausa na digitação, e os erros aparecem na margem. O nível de cada alerta vem de uma linha de metadata, como num eslint: `-- check: unused=warn, implicit-any=off`. Quando houver um language server instalado no PC, o editor conversa com ele, começando pelo LuaLS no Lua, e passa os arquivos do cart como documentos em memória. No celular, a checagem completa fica desligada por padrão.
 

@@ -111,6 +111,13 @@ O cart é um cartão de memória: o código (64 KB, 512 KB no PRO) guarda todos 
 - Um `.c` num cart Lua é chamado com `require`; o `export` compila antes e entrega `wasm`, que o oficial roda
 - `help files`
 
+### Sugestões e tipos no editor
+
+- Caixa de sugestões sob o cursor, para todas as linguagens: nomes do cart (também dos outros arquivos), palavras da linguagem e a API com os parâmetros. Abre depois de duas letras ou de um ponto, ou com Ctrl+Space; setas escolhem, Tab ou Enter aceitam (Enter quebra a linha se a palavra já é um nome), Esc fecha, o mouse também escolhe. `EDITOR > SUGGEST` liga e desliga
+- Cor nova do tema, `TYPE`, o ciano claro (11) quando o tema não a define: tipos embutidos e declarados em TypeScript (`class`, `interface`, `type`, `enum`), em C (`struct`, `enum`, `typedef`) e as anotações dos comentários, como o LuaLS (`---@class`, `---@param`...) e o JSDoc (`{number}`) as leem
+- Desempenho: o índice é refeito no máximo a cada 10 ticks e só se o texto mudou (uns 2 ms num cart de 64 KB); a cor dos tipos custa menos de 1,5 ms a mais por edição num cart de 64 KB
+- `help hotkeys` e `help files` falam da caixa e da cor; os testes `code-text-test` e `code-suggest-test` entram no CI
+
 ### Help
 
 - `help ram` (RAM da vVPU), `help files`, `help vpu`, `help spec` (clock)
