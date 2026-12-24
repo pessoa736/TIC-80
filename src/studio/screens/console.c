@@ -225,6 +225,7 @@ static const struct HotkeysRowCodeEditor
         {"CTRL+SHIFT+TAB", "Unindent line."},
         {"CTRL+/", "Comment/Uncomment line."},
         {"ALT+C", "Open the character map."},
+        {"CTRL+SPACE", "Open the box of names under the caret. UP/DOWN choose, TAB/ENTER take, ESC closes. EDITOR > SUGGEST turns it off."},
         {
             "UTF-8",
             "The editor and console show one glyph per character. print() takes UTF-8 in every language; ALT+C inserts the character.",
@@ -5076,7 +5077,26 @@ static void onHelp_files(Console* console)
               "export joins a C cart into a wasm cart official players run.\n"
               "\n"
               "The code editor shows one file at a time: CTRL+PGUP/PGDN step\n"
-              "through them, and ALL FILES in its menu shows the whole code.");
+              "through them, and ALL FILES in its menu shows the whole code.\n"
+              "\n"
+              "While typing, a small box under the caret offers names: the\n"
+              "cart's own (also from its other files), the language's words\n"
+              "and the API with its parameters. It opens after two letters or\n"
+              "a dot, or with CTRL+SPACE; UP/DOWN choose, TAB or ENTER take\n"
+              "the name (ENTER breaks the line when the word is a name\n"
+              "already), ESC closes. EDITOR > SUGGEST turns it off.\n"
+              "\n"
+              "Type names are drawn in the TYPE colour of the theme, light\n"
+              "cyan (11) unless CODE_THEME has \"TYPE\". In TypeScript they\n"
+              "are the built-in types and those the cart declares (class,\n"
+              "interface, type, enum); in C the built-in types and the\n"
+              "struct, enum and typedef names. In Lua and JS they come from\n"
+              "annotations in comments, as LuaLS and JSDoc read them:\n"
+              "\n"
+              "  ---@class Enemy\n"
+              "  ---@field hp number\n"
+              "  ---@param e Enemy\n"
+              "  /** @type {number|Foo} */");
 }
 
 static void onHelp_vpu(Console* console)

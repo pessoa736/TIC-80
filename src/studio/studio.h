@@ -281,6 +281,7 @@ typedef enum
     CodeViewStatusbar,
     CodeViewMinimap,
     CodeViewAllFiles,
+    CodeViewSuggest,
 } CodeViewOption;
 
 void studioCodeViewToggle(Studio*, CodeViewOption);

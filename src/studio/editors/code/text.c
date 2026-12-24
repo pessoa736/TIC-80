@@ -482,6 +482,504 @@ start:
     }
 }
 
+// --- Type names -------------------------------------------------------------
+//
+// A pass over what parseCode coloured, for the languages that have types: the
+// names a cart declares (class, interface, type, enum, struct, typedef, or an
+// annotation's @class), the types the language ships with, and the type
+// expressions in annotation comments, all take the type colour. It reads the
+// syntax states, so a word in a comment or a string is never touched, and it
+// writes only TYPE: nothing else moves.
+
+typedef enum
+{
+    TypeLang_None,
+    TypeLang_TS,
+    TypeLang_JS,
+    TypeLang_Lua,
+    TypeLang_C,
+
+} TypeLang;
+
+static TypeLang typeLangOf(const tic_script* config)
+{
+    if(!config || !config->name)
+        return TypeLang_None;
+
+    if(strcmp(config->name, "ts") == 0)
+        return TypeLang_TS;
+    if(strcmp(config->name, "js") == 0)
+        return TypeLang_JS;
+    if(strcmp(config->name, "lua") == 0 || strcmp(config->name, "lua55") == 0)
+        return TypeLang_Lua;
+    if(strcmp(config->name, "c") == 0)
+        return TypeLang_C;
+
+    return TypeLang_None;
+}
+
+static const char* const TsTypes[] = {
+    "any", "unknown", "never", "void", "number", "string", "boolean", "object", "symbol", "bigint",
+    "null", "undefined", "Array", "Promise", "Record", "Partial", "Required", "Readonly", "Pick", "Omit",
+    "Map", "Set", "Uint8Array", "Uint16Array", "Uint32Array", "Int8Array", "Int16Array", "Int32Array",
+    "Float32Array", "Float64Array", "Date", "RegExp", "Error", "Function", "Object", "ReadonlyArray",
+};
+
+static const char* const CTypes[] = {
+    "int", "char", "short", "long", "float", "double", "void", "signed", "unsigned", "bool", "_Bool",
+    "size_t", "ptrdiff_t", "intptr_t", "uintptr_t", "u8", "u16", "u32", "u64", "s8", "s16", "s32", "s64",
+    "Vec",
+};
+
+typedef struct
+{
+    const char* name;
+    s32 size;
+
+} TypeName;
+
+enum
+{
+    TypeNamesMax = 128,
+};
+
+typedef struct
+{
+    TypeName names[TypeNamesMax];
+    s32 count;
+
+} TypeNames;
+
+static bool wordIs(const char* word, s32 size, const char* name)
+{
+    // the first letter settles most words before the length is counted
+    return size > 0 && word[0] == name[0] && (s32)strlen(name) == size && memcmp(word, name, size) == 0;
+}
+
+static bool wordIn(const char* word, s32 size, const char* const* list, s32 count)
+{
+    for(s32 i = 0; i < count; i++)
+        if(wordIs(word, size, list[i]))
+            return true;
+
+    return false;
+}
+
+static bool typeDeclared(const TypeNames* names, const char* word, s32 size)
+{
+    for(s32 i = 0; i < names->count; i++)
+        if(names->names[i].size == size && memcmp(names->names[i].name, word, size) == 0)
+            return true;
+
+    return false;
+}
+
+static void typeDeclare(TypeNames* names, const char* word, s32 size)
+{
+    if(size <= 0 || names->count >= TypeNamesMax || typeDeclared(names, word, size))
+        return;
+
+    names->names[names->count++] = (TypeName){word, size};
+}
+
+static s32 wordSize(const tic_script* config, const char* word)
+{
+    s32 size = 0;
+
+    while(word[size] && config_isalnum_(config, word[size]))
+        size++;
+
+    return size;
+}
+
+static bool codeWordAt(const tic_script* config, const char* start, const CodeState* state, const char* pos)
+{
+    const u8 syntax = state[pos - start].syntax;
+
+    return isalpha_(*pos) && syntax != SyntaxType_COMMENT && syntax != SyntaxType_STRING && syntax != SyntaxType_NUMBER &&
+           (pos == start || !config_isalnum_(config, pos[-1]));
+}
+
+// The first word of the line before `pos`, skipping blanks: NULL when there is none.
+static const char* prevByte(const char* start, const char* pos)
+{
+    while(pos > start && (pos[-1] == ' ' || pos[-1] == '\t'))
+        pos--;
+
+    return pos > start ? pos - 1 : NULL;
+}
+
+static const char* nextByte(const char* pos)
+{
+    while(*pos == ' ' || *pos == '\t')
+        pos++;
+
+    return pos;
+}
+
+static void setType(CodeState* state, const char* start, const char* word, s32 size)
+{
+    setCodeState(state, SyntaxType_TYPE, (s32)(word - start), size);
+}
+
+// A line's `?` that opens a ternary, before `colon`: the `?:` of an optional
+// member and the `?.` and `??` operators do not count.
+static bool ternaryBefore(const char* start, const char* colon)
+{
+    const char* line = colon;
+
+    while(line > start && line[-1] != '\n')
+        line--;
+
+    for(const char* p = line; p < colon; p++)
+    {
+        if(*p != '?')
+            continue;
+
+        const char next = p[1];
+
+        if(next == ':' || next == '.' || next == '?' || (p > line && p[-1] == '?'))
+            continue;
+
+        return true;
+    }
+
+    return false;
+}
+
+static bool hasLower(const char* word, s32 size)
+{
+    for(s32 i = 0; i < size; i++)
+        if(islower((u8)word[i]))
+            return true;
+
+    return false;
+}
+
+// Type expression inside an annotation: words become types, the names of a
+// `fun(a: number)` parameter or an object type's key stay comment. `end` is
+// the first byte after the expression.
+static void markTypeExpression(const tic_script* config, const char* start, CodeState* state, const char* pos, const char* end)
+{
+    while(pos < end)
+    {
+        if(isalpha_(*pos))
+        {
+            const char* word = pos;
+
+            while(pos < end && (config_isalnum_(config, *pos) || *pos == '.'))
+                pos++;
+
+            // a key or a parameter name: followed by `:` or `?:`
+            const char* after = nextByte(pos);
+            const bool key = after < end && (*after == ':' || (*after == '?' && after + 1 < end && after[1] == ':'));
+
+            if(!key)
+                setType(state, start, word, (s32)(pos - word));
+        }
+        else
+            pos++;
+    }
+}
+
+// Where the type expression that starts at `pos` ends, on the same line: a
+// blank at the top level ends it, unless the expression goes on after it.
+static const char* typeExpressionEnd(const char* pos)
+{
+    s32 depth = 0;
+
+    for(; *pos && *pos != '\n'; pos++)
+    {
+        const char c = *pos;
+
+        if(c == '(' || c == '<' || c == '[' || c == '{')
+            depth++;
+        else if(c == ')' || c == '>' || c == ']' || c == '}')
+            depth--;
+
+        if(depth <= 0 && (c == ' ' || c == '\t'))
+        {
+            const char* next = nextByte(pos);
+
+            if(*next == '|' || pos[-1] == '|' || pos[-1] == ':' || pos[-1] == ',')
+                continue;
+
+            return pos;
+        }
+    }
+
+    return pos;
+}
+
+// The word after a tag, as `@class Name`: marks it and reports where it ends.
+static const char* markTagName(const tic_script* config, const char* start, CodeState* state, TypeNames* names, const char* pos, const char* end)
+{
+    pos = nextByte(pos);
+
+    if(pos < end && isalpha_(*pos))
+    {
+        const char* word = pos;
+
+        while(pos < end && (config_isalnum_(config, *pos) || *pos == '.'))
+            pos++;
+
+        setType(state, start, word, (s32)(pos - word));
+        typeDeclare(names, word, (s32)(pos - word));
+    }
+
+    return pos;
+}
+
+static bool tagIs(const char* tag, s32 size, const char* const* list, s32 count)
+{
+    return wordIn(tag, size, list, count);
+}
+
+// One annotation: `@type number`, `@param {number} x`, `@class Name: Parent`, ...
+static void markTag(const tic_script* config, const char* start, CodeState* state, TypeNames* names,
+                    const char* tag, const char* end)
+{
+    static const char* const Declares[] = {"class", "alias", "enum", "typedef", "interface"};
+    static const char* const Typed[] = {
+        "type", "param", "return", "returns", "field", "property", "prop", "var", "cast", "generic",
+        "template", "overload", "extends", "implements", "see", "throws", "yields"};
+    static const char* const Named[] = {"param", "field", "property", "prop"};
+
+    const char* tagEnd = tag;
+
+    while(tagEnd < end && isalpha((u8)*tagEnd))
+        tagEnd++;
+
+    const s32 size = (s32)(tagEnd - tag);
+    const char* rest = nextByte(tagEnd);
+
+    if(size == 0)
+        return;
+
+    if(tagIs(tag, size, Declares, COUNT_OF(Declares)))
+    {
+        // `@typedef {Type} Name`: the braces first, then the name
+        if(*rest == '{')
+        {
+            const char* close = memchr(rest, '}', (size_t)(end - rest));
+
+            if(close)
+            {
+                markTypeExpression(config, start, state, rest + 1, close);
+                rest = close + 1;
+            }
+        }
+
+        const char* after = markTagName(config, start, state, names, rest, end);
+        const char* more = nextByte(after);
+
+        // `@class Name: Parent` and `@alias Name type`
+        if(wordIs(tag, size, "class") && more < end && *more == ':')
+            more++;
+        else if(!wordIs(tag, size, "alias"))
+            return;
+
+        if(more < end)
+        {
+            const char* stop = typeExpressionEnd(nextByte(more));
+
+            markTypeExpression(config, start, state, nextByte(more), stop < end ? stop : end);
+        }
+
+        return;
+    }
+
+    if(!tagIs(tag, size, Typed, COUNT_OF(Typed)))
+        return;
+
+    // JSDoc: the type is in braces
+    if(*rest == '{')
+    {
+        s32 depth = 0;
+        const char* close = rest;
+
+        for(; close < end; close++)
+        {
+            if(*close == '{')
+                depth++;
+            else if(*close == '}' && --depth == 0)
+                break;
+        }
+
+        markTypeExpression(config, start, state, rest + 1, close);
+        return;
+    }
+
+    // LuaLS: `@param name type`, `@field [private] name type`, `@return type [name]`
+    if(tagIs(tag, size, Named, COUNT_OF(Named)))
+    {
+        const s32 first = wordSize(config, rest);
+
+        if(wordIs(rest, first, "private") || wordIs(rest, first, "protected") || wordIs(rest, first, "public"))
+            rest = nextByte(rest + first);
+
+        while(rest < end && *rest != ' ' && *rest != '\t')
+            rest++;
+
+        rest = nextByte(rest);
+    }
+
+    if(rest < end)
+    {
+        const char* stop = typeExpressionEnd(rest);
+
+        markTypeExpression(config, start, state, rest, stop < end ? stop : end);
+    }
+}
+
+// Every comment line in the code, as the states mark it.
+static void markCommentTypes(const tic_script* config, const char* start, CodeState* state, TypeNames* names)
+{
+    for(const char* pos = start; *pos;)
+    {
+        if(state[pos - start].syntax != SyntaxType_COMMENT)
+        {
+            pos++;
+            continue;
+        }
+
+        // a comment line's run: up to the line end or the end of the comment
+        const char* end = pos;
+
+        while(*end && *end != '\n' && state[end - start].syntax == SyntaxType_COMMENT)
+            end++;
+
+        for(const char* at = memchr(pos, '@', (size_t)(end - pos)); at; at = memchr(at + 1, '@', (size_t)(end - at - 1)))
+            markTag(config, start, state, names, at + 1, end);
+
+        // a block comment's line break is a comment byte too, and has no run
+        pos = end > pos ? end : pos + 1;
+    }
+}
+
+// A type name the cart declares: `class Foo`, `interface Foo`, `type Foo =`, `enum Foo`, `namespace Foo`.
+static void collectDeclaredTypes(TypeLang lang, const tic_script* config, const char* start, const CodeState* state, TypeNames* names)
+{
+    static const char* const TsDecl[] = {"class", "interface", "type", "enum", "namespace"};
+    static const char* const JsDecl[] = {"class"};
+    static const char* const CDecl[] = {"struct", "union", "enum"};
+
+    const char* const* decl = lang == TypeLang_TS ? TsDecl : lang == TypeLang_JS ? JsDecl : lang == TypeLang_C ? CDecl : NULL;
+    const s32 declCount = lang == TypeLang_TS ? COUNT_OF(TsDecl) : lang == TypeLang_JS ? COUNT_OF(JsDecl) : lang == TypeLang_C ? COUNT_OF(CDecl) : 0;
+
+    for(const char* pos = start; *pos; pos++)
+    {
+        if(!codeWordAt(config, start, state, pos))
+            continue;
+
+        const s32 size = wordSize(config, pos);
+
+        if(lang == TypeLang_C && wordIs(pos, size, "typedef"))
+        {
+            // the name is the last word before the `;` that ends the typedef
+            s32 depth = 0;
+            const char* last = NULL;
+            s32 lastSize = 0;
+
+            for(const char* p = pos + size; *p; p++)
+            {
+                if(*p == '{' || *p == '(')
+                    depth++;
+                else if(*p == '}' || *p == ')')
+                    depth--;
+                else if(*p == ';' && depth <= 0)
+                    break;
+                else if(depth <= 0 && codeWordAt(config, start, state, p))
+                {
+                    last = p;
+                    lastSize = wordSize(config, p);
+                    p += lastSize - 1;
+                }
+            }
+
+            if(last)
+                typeDeclare(names, last, lastSize);
+        }
+        else
+            for(s32 i = 0; i < declCount; i++)
+                if(wordIs(pos, size, decl[i]))
+                {
+                    const char* name = nextByte(pos + size);
+
+                    if(codeWordAt(config, start, state, name))
+                        typeDeclare(names, name, wordSize(config, name));
+                    break;
+                }
+
+        pos += size - 1;
+    }
+}
+
+static void parseTypes(const tic_script* config, const char* start, CodeState* state)
+{
+    const TypeLang lang = typeLangOf(config);
+
+    if(lang == TypeLang_None)
+        return;
+
+    TypeNames names = {.count = 0};
+
+    // The annotations first: a `@class` declares the name the code uses below.
+    markCommentTypes(config, start, state, &names);
+    collectDeclaredTypes(lang, config, start, state, &names);
+
+    for(const char* pos = start; *pos; pos++)
+    {
+        if(!codeWordAt(config, start, state, pos))
+            continue;
+
+        const s32 size = wordSize(config, pos);
+        const char* prev = prevByte(start, pos);
+        const bool member = prev && (*prev == '.' || (*prev == ':' && lang == TypeLang_Lua) || (*prev == '>' && prev > start && prev[-1] == '-'));
+        const char* after = nextByte(pos + size);
+        bool type = false;
+
+        if(!member)
+        {
+            if(typeDeclared(&names, pos, size))
+                type = true;
+            else if(lang == TypeLang_TS)
+                type = wordIn(pos, size, TsTypes, COUNT_OF(TsTypes)) && *after != '(' && *after != ':' &&
+                       !(*after == '=' && after[1] != '=' && (!prev || *prev == '\n' || *prev == ';' || *prev == '{' || *prev == '}'));
+            else if(lang == TypeLang_C)
+                type = wordIn(pos, size, CTypes, COUNT_OF(CTypes)) ||
+                       (size > 2 && pos[size - 2] == '_' && pos[size - 1] == 't');
+
+            // an annotation's type with no declaration: `x: Foo`, `as Foo`, `extends Foo`
+            if(!type && lang == TypeLang_TS && isupper((u8)*pos) && hasLower(pos, size) && *after != '(' && *after != '.')
+            {
+                if(prev && *prev == ':')
+                    type = !ternaryBefore(start, prev);
+                else if(prev)
+                {
+                    // the word before: as, extends, implements, satisfies, keyof, new
+                    const char* before = prev + 1;
+                    const char* wordStart = before;
+
+                    while(wordStart > start && isalpha((u8)wordStart[-1]))
+                        wordStart--;
+
+                    const s32 beforeSize = (s32)(before - wordStart);
+
+                    type = wordIs(wordStart, beforeSize, "as") || wordIs(wordStart, beforeSize, "extends") ||
+                           wordIs(wordStart, beforeSize, "implements") || wordIs(wordStart, beforeSize, "satisfies") ||
+                           wordIs(wordStart, beforeSize, "keyof");
+                }
+            }
+        }
+
+        if(type)
+            setType(state, start, pos, size);
+
+        pos += size - 1;
+    }
+}
+
 // A multi-byte character's continuation bytes take the lead byte's state, so
 // the whole character colours and selects as one.
 static void spreadSyntax(Text* text)
@@ -509,6 +1007,7 @@ void parseSyntaxColor(Text* text)
     if(config)
     {
         parseCode(config, text->src, text->state);
+        parseTypes(config, text->src, text->state);
     }
 
     spreadSyntax(text);

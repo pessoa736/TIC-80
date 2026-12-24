@@ -171,6 +171,7 @@ extern "C"
             bool codeStatusbar;
             bool codeMinimap;
             bool codeAllFiles; // the whole code, not one file at a time
+            bool codeSuggest;  // the box of names under the caret
             bool autohide;
             bool compactBar;
 #endif

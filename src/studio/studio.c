@@ -1483,6 +1483,9 @@ static void studioEscape(Studio* studio)
     if(studio->mode == TIC_CODE_MODE && codePickerEscape(studio->code))
         return;
 
+    if(studio->mode == TIC_CODE_MODE && codeSuggestEscape(studio->code))
+        return;
+
     if(studio->mode == TIC_CARD_MODE && card_escape(studio->card))
         return;
 
@@ -1745,6 +1748,7 @@ static CodeView codeFrame(Studio* studio, CodeBattle* battle)
                     .statusbar = options->codeStatusbar,
                     .minimap = options->codeMinimap,
                     .singleFile = !options->codeAllFiles,
+                    .suggest = options->codeSuggest,
                 },
             .editorTop = getStudioEditorTop(studio),
             .battle = NULL,
@@ -2569,6 +2573,10 @@ void studioCodeViewToggle(Studio* studio, CodeViewOption option)
         case CodeViewAllFiles:
             // the editor switches at its next tick
             options->codeAllFiles = !options->codeAllFiles;
+            break;
+
+        case CodeViewSuggest:
+            options->codeSuggest = !options->codeSuggest;
             break;
     }
 

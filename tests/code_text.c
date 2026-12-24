@@ -676,6 +676,148 @@ static void testRawSource(void)
     puts("raw source ok");
 }
 
+// The type colour: the names a cart declares, the types the language ships
+// with, and the types an annotation comment writes.
+static const char* TsKeywords[] = {"class", "interface", "type", "enum", "const", "let", "function", "as", "extends", "return"};
+static const char* LuaKeywords[] = {"local", "function", "end", "if", "then", "return"};
+static const char* CKeywords[] = {"struct", "typedef", "enum", "union", "return", "int", "void", "static"};
+
+static tic_script scriptNamed(const char* name, const char* comment, const char* blockStart, const char* blockEnd,
+                              const char** keywords, s32 count)
+{
+    return (tic_script){
+        .name = name,
+        .singleComment = comment,
+        .blockCommentStart = blockStart,
+        .blockCommentEnd = blockEnd,
+        .stdStringStartEnd = "\"'",
+        .keywords = keywords,
+        .keywordsCount = count,
+        .lang_isalnum = isAlnum,
+    };
+}
+
+// The syntax of the first `word` found after `from`, or -1.
+static s32 syntaxOf(const char* word, const char* from)
+{
+    const char* at = strstr(from, word);
+
+    return at ? getState(&Text_, at)->syntax : -1;
+}
+
+static void setupTypes(const tic_script* script, const char* code)
+{
+    setup(code);
+    Text_.options.script = script;
+    parseSyntaxColor(&Text_);
+}
+
+static void testTypes(void)
+{
+    const tic_script ts = scriptNamed("ts", "//", "/*", "*/", TsKeywords, COUNT_OF(TsKeywords));
+    const tic_script js = scriptNamed("js", "//", "/*", "*/", TsKeywords, COUNT_OF(TsKeywords));
+    const tic_script lua = scriptNamed("lua", "--", "--[[", "]]", LuaKeywords, COUNT_OF(LuaKeywords));
+    const tic_script c = scriptNamed("c", "//", "/*", "*/", CKeywords, COUNT_OF(CKeywords));
+
+    // TypeScript: builtin types, names the cart declares, and uses of both
+    setupTypes(&ts,
+               "interface Point { x: number; y: number }\n"
+               "enum Mode { A, B }\n"
+               "class Enemy extends Base {}\n"
+               "let p: Point = { x: 1, y: 2 };\n"
+               "const m: Mode = Mode.A as Mode;\n"
+               "const name: string = 'a';\n"
+               "function f(a: Foo, b?: Bar): void {}\n"
+               "const t = a ? B : C;\n"
+               "const o = { k: MAX_SPEED };\n");
+
+    assert(syntaxOf("Point", Buffer) == SyntaxType_TYPE);          // the declaration
+    assert(syntaxOf("number", Buffer) == SyntaxType_TYPE);         // a builtin
+    assert(syntaxOf("Mode", Buffer) == SyntaxType_TYPE);           // enum
+    assert(syntaxOf("Enemy", Buffer) == SyntaxType_TYPE);          // class
+    assert(syntaxOf("Point", strstr(Buffer, "let p")) == SyntaxType_TYPE);
+    assert(syntaxOf("string", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Foo", Buffer) == SyntaxType_TYPE);            // after `:`, undeclared
+    assert(syntaxOf("Bar", Buffer) == SyntaxType_TYPE);            // after `?:`
+    assert(syntaxOf("void", strstr(Buffer, "function")) == SyntaxType_TYPE);
+    assert(syntaxOf("B :", strstr(Buffer, "const t")) != SyntaxType_TYPE); // a ternary
+    assert(syntaxOf("C;", strstr(Buffer, "const t")) != SyntaxType_TYPE);
+    assert(syntaxOf("MAX_SPEED", Buffer) != SyntaxType_TYPE);      // a constant, in an object
+    assert(syntaxOf("const", Buffer) == SyntaxType_KEYWORD);       // nothing else moved
+    assert(syntaxOf("1", strstr(Buffer, "let p")) == SyntaxType_NUMBER);
+
+    // TypeScript: not a member, not a call, not a key
+    setupTypes(&ts, "a.string = 1;\nnumber(3);\nx = { string: 1 };\n");
+    assert(syntaxOf("string", Buffer) != SyntaxType_TYPE);
+    assert(syntaxOf("number", Buffer) != SyntaxType_TYPE);
+    assert(syntaxOf("string", strstr(Buffer, "x =")) != SyntaxType_TYPE);
+
+    // a word inside a comment or a string is left alone
+    setupTypes(&ts, "// number\nconst s = \"string\"; /* Point */\ninterface Point {}\n");
+    assert(syntaxOf("number", Buffer) == SyntaxType_COMMENT);
+    assert(syntaxOf("string", Buffer) == SyntaxType_STRING);
+    assert(syntaxOf("Point", Buffer) == SyntaxType_COMMENT);
+
+    // JavaScript: only declared classes, and what the annotations write
+    setupTypes(&js,
+               "/** @type {number|Foo} */\nlet a = 1;\n"
+               "/**\n * @param {Array<string>} xs  the list\n * @returns {Enemy}\n */\nfunction f(xs) {}\n"
+               "class Enemy {}\nlet number = 1; let b = new Enemy();\n");
+    assert(syntaxOf("number|", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Foo", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Array", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("string", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("xs ", Buffer) == SyntaxType_COMMENT);          // the name stays a comment
+    assert(syntaxOf("the list", Buffer) == SyntaxType_COMMENT);
+    assert(syntaxOf("@type", Buffer) == SyntaxType_COMMENT);
+    assert(syntaxOf("Enemy {}", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Enemy()", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("number = 1", strstr(Buffer, "class")) != SyntaxType_TYPE); // JS code has no builtin types
+
+    // Lua: LuaLS annotations, and the classes they declare
+    setupTypes(&lua,
+               "---@class Enemy: Base\n---@field hp number\n---@field private name string\nlocal Enemy = {}\n"
+               "---@param e Enemy\n---@param n number|nil  the count\n---@return fun(a: number): string?\n"
+               "local function hit(e, n) end\n"
+               "---@type table<string, Enemy[]>\nlocal all = {}\n"
+               "local number = 1\n");
+    assert(syntaxOf("Enemy", Buffer) == SyntaxType_TYPE);           // the @class
+    assert(syntaxOf("Base", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("number", Buffer) == SyntaxType_TYPE);          // @field type
+    assert(syntaxOf("hp", Buffer) == SyntaxType_COMMENT);
+    assert(syntaxOf("name", Buffer) == SyntaxType_COMMENT);
+    assert(syntaxOf("string", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Enemy = {}", Buffer) == SyntaxType_TYPE);      // the code uses the declared class
+    assert(syntaxOf("e ", strstr(Buffer, "@param")) == SyntaxType_COMMENT);
+    assert(syntaxOf("nil", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("the count", Buffer) == SyntaxType_COMMENT);
+    assert(syntaxOf("fun", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("a:", strstr(Buffer, "@return")) == SyntaxType_COMMENT); // a parameter's name
+    assert(syntaxOf("table", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("number = 1", strstr(Buffer, "local number")) != SyntaxType_TYPE); // plain Lua code is not typed
+    assert(syntaxOf("local", Buffer) == SyntaxType_KEYWORD);
+
+    // C: the builtin types, `_t` names, and the structs and typedefs the cart declares
+    setupTypes(&c,
+               "typedef struct { int x; } Point;\ntypedef unsigned char byte;\nstruct Enemy { u8 hp; };\n"
+               "static int run(Point* p, size_t n, struct Enemy* e) { return (int)n; }\n");
+    assert(syntaxOf("int", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Point;", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("byte", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Enemy", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("u8", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("size_t", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("Point*", Buffer) == SyntaxType_TYPE);
+    assert(syntaxOf("run", Buffer) != SyntaxType_TYPE);
+    assert(syntaxOf("static", Buffer) == SyntaxType_KEYWORD);
+
+    // a language without types is untouched
+    setupTypes(&Script, "interface Point number\n");
+    assert(syntaxOf("Point", Buffer) != SyntaxType_TYPE);
+
+    puts("types ok");
+}
+
 int main(void)
 {
     testCap();
@@ -695,6 +837,7 @@ int main(void)
     testUtf8();
     testUtf8Syntax();
     testRawSource();
+    testTypes();
 
     return 0;
 }

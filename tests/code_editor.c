@@ -587,6 +587,292 @@ static void testAsks(void)
     puts("asks ok");
 }
 
+// The suggestion box: it opens while typing a word, UP and DOWN choose, TAB and
+// ENTER take the choice, ESC closes it, and a click on a row takes that row.
+static void typeWord(const char* word)
+{
+    for(const char* c = word; *c; c++)
+        typeFrame(*c);
+}
+
+static void caretToEnd(void)
+{
+    Code_.text.cursor.position = Code_.text.src + strlen(Code_.text.src);
+    updateColumn(&Code_.text);
+}
+
+static void setSuggestTheme(void)
+{
+    // the default theme of config.js
+    View.theme = (CodeTheme){
+        .BG = 15, .FG = 12, .STRING = 4, .NUMBER = 11, .KEYWORD = 3, .API = 5, .COMMENT = 14, .SIGN = 13, .TYPE = 11,
+        .select = 14, .cursor = 2,
+    };
+}
+
+static void testSuggest(void)
+{
+    // off unless the option is on
+    setup("local speed = 1\n");
+    caretToEnd();
+    typeWord("spe");
+    assert(!Code_.suggest.open);
+
+    // two letters open it, with the cart's names first
+    setup("local speed = 1\nlocal spawn_rate = 2\n");
+    View.options.suggest = true;
+    setSuggestTheme();
+    frame();
+    caretToEnd();
+    typeFrame('s');
+    assert(!Code_.suggest.open);
+    typeFrame('p');
+    assert(Code_.suggest.open);
+    assert(Code_.suggest.model.size >= 2);
+    assert(strcmp(Code_.suggest.model.list[0].name, "speed") == 0); // the shorter first
+    assert(strcmp(Code_.suggest.model.list[1].name, "spawn_rate") == 0);
+    assert(Code_.suggest.selected == 0);
+
+    // the next letter narrows it
+    typeFrame('e');
+    assert(Code_.suggest.open && strcmp(Code_.suggest.model.list[0].name, "speed") == 0);
+
+    // it was drawn: a box with the theme's border, over the lines below the caret
+    assert(Code_.suggest.rect.w > 0 && Code_.suggest.rect.h > 0);
+
+    // DOWN and UP wrap around the list
+    typeFrame('e'); // `spee` still finds `speed`
+    assert(Code_.suggest.open);
+    idleFrames(1);
+    keyFrame(tic_key_down);
+    assert(Code_.suggest.selected == (Code_.suggest.model.size > 1 ? 1 : 0));
+    idleFrames(1);
+    keyFrame(tic_key_up);
+    assert(Code_.suggest.selected == 0);
+    idleFrames(1);
+    keyFrame(tic_key_up);
+    assert(Code_.suggest.selected == Code_.suggest.model.size - 1);
+
+    // TAB takes the choice as one undo, and leaves the caret after the name
+    setup("local speed = 1\nsp");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('e');
+    assert(Code_.suggest.open);
+    keyFrame(tic_key_tab);
+    assert(strcmp(Tic->cart.code.data, "local speed = 1\nspeed") == 0);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + strlen(Tic->cart.code.data));
+    assert(!Code_.suggest.open);
+    idleFrames(1);
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Tic->cart.code.data, "local speed = 1\nspe") == 0);
+
+    // ENTER takes it too
+    setup("local speed = 1\nsp");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('e');
+    keyFrame(tic_key_return);
+    assert(strcmp(Tic->cart.code.data, "local speed = 1\nspeed") == 0);
+
+    // ... unless the word is a name already: then it is a line break
+    setup("local speed = 1\nlocal speeds = 2\nspeed");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('x'); // `speedx`: no name
+    assert(!Code_.suggest.open);
+    keyFrame(tic_key_backspace);
+    idleFrames(1);
+    assert(strcmp(Tic->cart.code.data, "local speed = 1\nlocal speeds = 2\nspeed") == 0);
+    assert(Code_.suggest.open); // backspace gives the box back: `speeds` completes `speed`
+    assert(Code_.suggest.model.exact);
+    keyFrame(tic_key_return);
+    assert(strcmp(Tic->cart.code.data, "local speed = 1\nlocal speeds = 2\nspeed\n") == 0);
+    assert(!Code_.suggest.open);
+
+    // ESC closes it, and the same word does not bring it back
+    setup("local speed = 1\nsp");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('e');
+    assert(Code_.suggest.open);
+    assert(codeSuggestEscape(&Code_));
+    assert(!Code_.suggest.open);
+    assert(!codeSuggestEscape(&Code_));
+    typeFrame('e');
+    assert(!Code_.suggest.open);
+    // another word does
+    typeFrame(' ');
+    typeFrame('s');
+    typeFrame('p');
+    assert(Code_.suggest.open);
+
+    // a space, a bracket or a key that moves the caret puts it away
+    typeFrame(' ');
+    assert(!Code_.suggest.open);
+    typeFrame('s');
+    typeFrame('p');
+    assert(Code_.suggest.open);
+    keyFrame(tic_key_left);
+    assert(!Code_.suggest.open);
+
+    // the language's words and the API, with the API's parameters
+    setup("");
+    View.options.suggest = true;
+    setSuggestTheme();
+    frame();
+    typeFrame('s');
+    typeFrame('p');
+    assert(Code_.suggest.open);
+    bool spr = false;
+    for(s32 i = 0; i < Code_.suggest.model.size; i++)
+        if(strcmp(Code_.suggest.model.list[i].name, "spr") == 0)
+        {
+            spr = true;
+            assert(Code_.suggest.model.list[i].kind == SuggestApi);
+            assert(strncmp(Code_.suggest.model.list[i].detail, "spr(", 4) == 0);
+        }
+    assert(spr);
+
+    // after a dot: the names seen after one
+    setup("local e = {}\ne.health = 3\ne.");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    assert(!Code_.suggest.open);
+    // erase the dot and type it again, so the key goes through the editor
+    keyFrame(tic_key_backspace);
+    idleFrames(1);
+    typeFrame('.');
+    assert(Code_.suggest.open && Code_.suggest.member);
+    assert(strcmp(Code_.suggest.model.list[0].name, "health") == 0);
+    assert(Code_.suggest.model.size == 1);
+
+    // a concatenation or a number's point is not a member access
+    setup("local a = 1\nlocal s = a");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('.');
+    typeFrame('.');
+    assert(!Code_.suggest.open);
+    assert(strcmp(Tic->cart.code.data, "local a = 1\nlocal s = a..") == 0);
+
+    // by hand: CTRL+SPACE with nothing typed
+    setup("local alpha_one = 1\nlocal beta_two = 2\n");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    modFrame(tic_key_ctrl, tic_key_space);
+    assert(Code_.suggest.open && Code_.suggest.force);
+    assert(Code_.suggest.model.size > 2);
+
+    // comments and strings are left alone
+    setup("local speed = 1\n-- sp");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('e');
+    assert(!Code_.suggest.open);
+
+    // the vi keys are the vi machine's: no box
+    setup("local speed = 1\nsp");
+    View.options.suggest = true;
+    View.options.vi = true;
+    frame();
+    caretToEnd();
+    typeFrame('e');
+    assert(!Code_.suggest.open);
+    View.options.vi = false;
+
+    puts("suggest ok");
+}
+
+// A click on a row takes it; a click anywhere else only closes the box.
+static void testSuggestMouse(void)
+{
+    setup("local speed = 1\nlocal spawn_rate = 2\nsp");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('a');
+    assert(Code_.suggest.open);
+    assert(Code_.suggest.model.size >= 1);
+    assert(strcmp(Code_.suggest.model.list[0].name, "spawn_rate") == 0);
+
+    const tic_rect box = Code_.suggest.rect;
+    assert(box.w > 0);
+
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = box.x + 4 + TIC80_OFFSET_LEFT;
+    Tic->ram->input.mouse.y = box.y + 2 + TIC80_OFFSET_TOP;
+    Mouse[tic_mouse_left] = (MouseState){
+        .down = true, .click = true, .start = {box.x + 4, box.y + 2}, .end = {box.x + 4, box.y + 2}};
+
+    frame();
+    Mouse[tic_mouse_left] = (MouseState){0};
+
+    assert(strcmp(Tic->cart.code.data, "local speed = 1\nlocal spawn_rate = 2\nspawn_rate") == 0);
+    assert(!Code_.suggest.open);
+
+    // a click elsewhere puts the box away
+    setup("local speed = 1\nsp");
+    View.options.suggest = true;
+    frame();
+    caretToEnd();
+    typeFrame('e');
+    assert(Code_.suggest.open);
+
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + 200;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + 120;
+    Mouse[tic_mouse_left] = (MouseState){
+        .down = true, .click = true, .start = {200, 120}, .end = {200, 120}};
+    frame();
+    Mouse[tic_mouse_left] = (MouseState){0};
+    assert(!Code_.suggest.open);
+
+    puts("suggest mouse ok");
+}
+
+// The other files of the cart: their names are offered, with the file's name.
+static void testSuggestFiles(void)
+{
+    setup("local e = make_enemy()\n-- @@@ file: enemy.zz\nfunction make_enemy() end\nlocal enemy_count = 0\n");
+    View.options.suggest = true;
+    View.options.singleFile = true;
+    frame();
+
+    assert(Code_.file.on);
+    assert(strcmp(codeOpenFileName(&Code_), "main") == 0);
+    caretToEnd();
+    typeWord("\nen");
+    assert(Code_.suggest.open);
+
+    bool found = false;
+    for(s32 i = 0; i < Code_.suggest.model.size; i++)
+        if(strcmp(Code_.suggest.model.list[i].name, "enemy_count") == 0)
+        {
+            found = true;
+            assert(strcmp(Code_.suggest.model.list[i].file, "enemy.zz") == 0);
+        }
+    assert(found);
+
+    // with the whole code shown, the names are the text's own
+    setup("local e = make_enemy()\n-- @@@ file: enemy.zz\nfunction make_enemy() end\nlocal enemy_count = 0\n");
+    View.options.suggest = true;
+    View.options.singleFile = false;
+    frame();
+    caretToEnd();
+    typeWord("\nen");
+    assert(Code_.suggest.open);
+
+    puts("suggest files ok");
+}
+
 static void testSyntax(void)
 {
     setup("-- note\nx = 1\n");
@@ -2066,6 +2352,9 @@ int main(void)
     testReplaceBackspace();
     testAsks();
     testSyntax();
+    testSuggest();
+    testSuggestMouse();
+    testSuggestFiles();
     testJustSwitched();
     testUtf8Display();
     testMinimapGeometry();

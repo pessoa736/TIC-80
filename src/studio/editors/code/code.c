@@ -25,6 +25,7 @@
 #include "fontmap.h"
 #include "minimap.h"
 #include "picker.h"
+#include "suggest.h"
 #include "vi.h"
 #include "studio/ui.h"
 #include "studio/icons.h"
@@ -401,6 +402,10 @@ static void drawErrorLine(Code* code)
         tic_api_rect(code->tic, x, y, MIN(Dash, gutterWidth + codeWidth - x), 1, tic_color_red);
 }
 
+static void drawSuggest(Code* code);
+static char* cartCode(Code* code);
+static s32 listFiles(Code* code, CartFile* files);
+
 static void drawCode(Code* code, bool withCursor)
 {
     s32 gutterWidth, codeWidth;
@@ -535,6 +540,10 @@ static void drawCode(Code* code, bool withCursor)
         drawMatchedDelim(code, matchedDelim.x, matchedDelim.y,
                          matchedDelim.symbol, matchedDelim.color);
     }
+
+    code->suggest.caret = (tic_point){cursor.x, cursor.y};
+    if(withCursor && code->suggest.open)
+        drawSuggest(code);
 
     if(code->anim.minimap > 0)
     {
@@ -970,6 +979,7 @@ static bool textHistoryEnabled(void* host)
 
 static void update(Code* code)
 {
+    code->suggest.open = false;
     updateTextOptions(code);
     updateColumn(&code->text);
     updateEditor(code);
@@ -1407,6 +1417,436 @@ static void processPicker(Code* code)
     }
 }
 
+// --- The suggestion box --------------------------------------------------------
+//
+// Names for the word before the caret: the cart's own, the language's keywords
+// and the API with its parameters (suggest.c). It opens while typing a word of
+// two letters or after a dot, or by hand with CTRL+SPACE; UP and DOWN choose,
+// TAB or ENTER takes the choice, ESC closes it. The index is read again at most
+// every few frames, so typing costs nothing.
+
+enum
+{
+    SuggestRebuildTicks = 10, // a frame is 1/60 s
+    SuggestMaxCols = 30,
+};
+
+static bool suggestAllowed(Code* code)
+{
+    return code->view->options.suggest && !code->view->options.vi && code->mode == TEXT_EDIT_MODE &&
+           !picker_active(&code->picker) && code->text.options.script;
+}
+
+static void suggestClose(Code* code)
+{
+    code->suggest.open = false;
+    code->suggest.rect = (tic_rect){0};
+}
+
+// ESC: the box goes, and stays away while the same word is typed.
+bool codeSuggestEscape(Code* code)
+{
+    if(!code->suggest.open)
+        return false;
+
+    code->suggest.dismissed = code->suggest.wordStart;
+    suggestClose(code);
+
+    return true;
+}
+
+static bool suggestMember(Code* code, const char* start)
+{
+    const char* src = code->text.src;
+    const char* name = code->text.options.script ? code->text.options.script->name : NULL;
+    const bool lua = name && strncmp(name, "lua", 3) == 0;
+
+    if(start <= src)
+        return false;
+
+    // what comes before the dot: a name or a closing bracket, not another dot (`..`) or a sign
+    const char* op = start - 1;
+    const char before = op > src ? op[-1] : '\0';
+    const bool operand = isalnum_(&code->text, before) || before == ')' || before == ']' || before == '"' || before == '\'';
+
+    if(*op == '.')
+        return operand;
+
+    if(*op == ':')
+        return lua && operand;
+
+    return *op == '>' && before == '-' && op - 1 > src && (isalnum_(&code->text, op[-2]) || op[-2] == ')' || op[-2] == ']');
+}
+
+// Looks at the word before the caret and opens, updates or closes the box.
+static void suggestRefresh(Code* code, bool force)
+{
+    Text* text = &code->text;
+
+    if(!suggestAllowed(code) || (text->cursor.selection && text->cursor.selection != text->cursor.position))
+    {
+        suggestClose(code);
+        return;
+    }
+
+    const char* pos = text->cursor.position;
+    const char* start = pos;
+
+    while(start > text->src && isalnum_(text, start[-1]))
+        start--;
+
+    const s32 size = (s32)(pos - start);
+    const bool member = suggestMember(code, start);
+    const s32 offset = (s32)(start - text->src);
+
+    // no names in a comment or a string, or for a number
+    if((pos > text->src && (getState(text, pos - 1)->syntax == SyntaxType_COMMENT || getState(text, pos - 1)->syntax == SyntaxType_STRING)) ||
+       (size > 0 && !(isalpha((u8)*start) || *start == '_')) || (!force && !member && size < SUGGEST_MIN_WORD))
+    {
+        suggestClose(code);
+        return;
+    }
+
+    if(code->suggest.dismissed != offset)
+        code->suggest.dismissed = -1;
+    else if(!force)
+    {
+        suggestClose(code);
+        return;
+    }
+
+    // the files: the open one in full, the others as they are in the cart
+    SuggestSource sources[1 + CARTFILES_MAX];
+    s32 count = 0;
+
+    sources[count++] = (SuggestSource){
+        .text = text->src,
+        .size = (s32)strlen(text->src),
+        .skipStart = offset,
+        .skipEnd = offset + size,
+    };
+
+    if(code->file.on)
+    {
+        CartFile files[CARTFILES_MAX];
+        const s32 total = listFiles(code, files);
+        const char* cart = cartCode(code);
+
+        for(s32 i = 0; i < total && count < (s32)COUNT_OF(sources); i++)
+            if(i != code->file.index && files[i].script)
+                sources[count++] = (SuggestSource){
+                    .name = files[i].name,
+                    .script = files[i].script,
+                    .text = cart + files[i].start,
+                    .size = files[i].end - files[i].start,
+                };
+    }
+
+    // the index is read again when the text changed and a moment has passed
+    if(!code->suggest.built || code->tickCounter - code->suggest.builtTick >= SuggestRebuildTicks)
+    {
+        suggest_index(&code->suggest.model, text->options.script, sources, count);
+        code->suggest.built = true;
+        code->suggest.builtTick = code->tickCounter;
+    }
+
+    suggest_query(&code->suggest.model, text->options.script, start, size, member);
+
+    if(code->suggest.model.size == 0)
+    {
+        suggestClose(code);
+        return;
+    }
+
+    // the same word keeps the choice; a new list starts at the top
+    if(!code->suggest.open || code->suggest.wordStart != offset || code->suggest.selected >= code->suggest.model.size)
+        code->suggest.selected = code->suggest.scroll = 0;
+
+    code->suggest.open = true;
+    code->suggest.member = member;
+    code->suggest.force = force;
+    code->suggest.wordStart = offset;
+}
+
+static void suggestMove(Code* code, s32 delta)
+{
+    const s32 size = code->suggest.model.size;
+
+    if(size <= 0)
+        return;
+
+    code->suggest.selected = (code->suggest.selected + delta + size) % size;
+
+    if(code->suggest.selected < code->suggest.scroll)
+        code->suggest.scroll = code->suggest.selected;
+    else if(code->suggest.selected >= code->suggest.scroll + SUGGEST_ROWS)
+        code->suggest.scroll = code->suggest.selected - SUGGEST_ROWS + 1;
+}
+
+// The chosen name replaces the word, as one undo.
+static void suggestAccept(Code* code)
+{
+    Text* text = &code->text;
+    const Suggest* model = &code->suggest.model;
+
+    if(!code->suggest.open || code->suggest.selected >= model->size)
+        return;
+
+    char* pos = text->cursor.position;
+    char* start = text->src + code->suggest.wordStart;
+    const char* name = model->list[code->suggest.selected].name;
+    const s32 size = (s32)strlen(name);
+
+    suggestClose(code);
+
+    if(start > pos || start < text->src || strlen(text->src) - (size_t)(pos - start) + (size_t)size > text->limit)
+        return;
+
+    deleteCode(text, start, pos);
+    insertCodeSize(text, start, name, size);
+    text->cursor.position = start + size;
+    text->cursor.selection = NULL;
+
+    history(text);
+    parseSyntaxColor(text);
+    updateColumn(text);
+    updateEditor(code);
+
+    // the word is whole now: the box waits for the next one
+    code->suggest.dismissed = code->suggest.wordStart;
+}
+
+// The keys the box owns while it is open. True when one was used.
+static bool suggestKeys(Code* code)
+{
+    if(!suggestAllowed(code))
+    {
+        code->suggest.open = false;
+        return false;
+    }
+
+    const bool shift = tic_api_key(code->tic, tic_key_shift);
+    const bool ctrl = tic_api_key(code->tic, tic_key_ctrl);
+    const bool alt = tic_api_key(code->tic, tic_key_alt);
+
+    // by hand: CTRL+SPACE (EMACS keeps it for the mark)
+    if(ctrl && !alt && !shift && !code->view->options.emacs && keyPressed(code, tic_key_space))
+    {
+        suggestRefresh(code, true);
+        return true;
+    }
+
+    if(!code->suggest.open || ctrl || alt)
+        return false;
+
+    if(!shift && keyPressed(code, tic_key_up))
+    {
+        suggestMove(code, -1);
+        return true;
+    }
+
+    if(!shift && keyPressed(code, tic_key_down))
+    {
+        suggestMove(code, 1);
+        return true;
+    }
+
+    if(!shift && keyPressed(code, tic_key_tab))
+    {
+        suggestAccept(code);
+        return true;
+    }
+
+    // ENTER takes the choice unless the word is a name already: then it is a line break
+    if(!shift && !code->suggest.model.exact && enterPressed(code))
+    {
+        suggestAccept(code);
+        return true;
+    }
+
+    return false;
+}
+
+// The pointer: a click on a row takes it, any other click closes the box.
+static bool suggestMouse(Code* code)
+{
+    if(!code->suggest.open)
+        return false;
+
+    const tic_rect* rect = &code->suggest.rect;
+    const MouseState* left = &code->deps.mouse[tic_mouse_left];
+
+    if(mouse_over(code->tic, rect))
+    {
+        ui_cursor(code->tic, tic_cursor_hand);
+
+        if(mouseClicked(code, rect, tic_mouse_left))
+        {
+            const tic_point mouse = tic_api_mouse(code->tic);
+            const s32 row = (mouse.y - rect->y - 1) / STUDIO_TEXT_HEIGHT;
+            const s32 index = code->suggest.scroll + row;
+
+            if(row >= 0 && index < code->suggest.model.size && row < SUGGEST_ROWS)
+            {
+                code->suggest.selected = index;
+                suggestAccept(code);
+            }
+
+            return true;
+        }
+
+        return left->down || left->click;
+    }
+
+    if(left->click || left->down)
+        suggestClose(code);
+
+    return false;
+}
+
+static void suggestText(Code* code, const char* text, s32 x, s32 y, s32 maxCols, u8 color)
+{
+    const s32 width = getFontWidth(code);
+    const s32 length = (s32)strlen(text);
+
+    for(s32 i = 0; i < length && i < maxCols; i++)
+    {
+        // a cut name ends in two dots
+        const bool cut = length > maxCols && i >= maxCols - 2;
+
+        drawChar(code->tic, cut ? '.' : text[i], x + i * width, y, color, code->altFont);
+    }
+}
+
+static const char* suggestTag(SuggestKind kind)
+{
+    switch(kind)
+    {
+        case SuggestApi: return "api";
+        case SuggestKeyword: return "kw";
+        case SuggestType: return "type";
+        case SuggestFunc: return "fn";
+        default: return "var";
+    }
+}
+
+static void drawSuggest(Code* code)
+{
+    const Suggest* model = &code->suggest.model;
+    const CodeTheme* theme = &code->view->theme;
+    const s32 width = getFontWidth(code);
+
+    if(model->size <= 0)
+        return;
+
+    const s32 rows = MIN(model->size, SUGGEST_ROWS);
+    const SuggestItem* chosen = &model->list[code->suggest.selected];
+    const char* footer = chosen->detail ? chosen->detail : chosen->file[0] ? chosen->file
+                                                                            : NULL;
+    char from[SUGGEST_FILE_NAME + 8];
+
+    if(!chosen->detail && footer)
+    {
+        snprintf(from, sizeof from, "in %s", footer);
+        footer = from;
+    }
+
+    // the width: the longest name shown, a gap and the tag, or the footer if it is longer
+    s32 cols = 0;
+
+    for(s32 i = 0; i < rows; i++)
+        cols = MAX(cols, (s32)strlen(model->list[code->suggest.scroll + i].name));
+
+    cols = MIN(cols + 6, SuggestMaxCols);
+
+    // the footer takes two lines at most, broken at a blank
+    char lines[2][SuggestMaxCols + 1] = {{0}, {0}};
+    s32 lineCount = 0;
+
+    if(footer)
+    {
+        cols = MAX(cols, MIN((s32)strlen(footer), SuggestMaxCols));
+
+        const char* rest = footer;
+
+        while(*rest && lineCount < 2)
+        {
+            s32 size = (s32)strlen(rest);
+
+            if(size > cols)
+            {
+                size = cols;
+
+                for(s32 i = cols; i > cols / 2; i--)
+                    if(rest[i] == ' ')
+                    {
+                        size = i;
+                        break;
+                    }
+            }
+
+            memcpy(lines[lineCount], rest, (size_t)size);
+            lines[lineCount++][size] = '\0';
+            rest += size;
+
+            while(*rest == ' ')
+                rest++;
+        }
+
+        // more text than two lines hold ends in two dots
+        if(*rest)
+            snprintf(lines[1] + MAX(0, (s32)strlen(lines[1]) - 2), 3, "..");
+    }
+
+    const s32 w = cols * width + 2;
+    const s32 h = (rows + lineCount) * STUDIO_TEXT_HEIGHT + 2;
+
+    // under the word, or above the line when there is no room below
+    s32 x = code->suggest.caret.x - (s32)(code->text.cursor.position - (code->text.src + code->suggest.wordStart)) * width - 1;
+    s32 y = code->suggest.caret.y + STUDIO_TEXT_HEIGHT;
+
+    if(y + h > TIC80_HEIGHT - code->anim.statusbar)
+        y = code->suggest.caret.y - h - 1;
+
+    x = MAX(0, MIN(x, TIC80_WIDTH - w));
+    y = MAX(code->view->editorTop, y);
+
+    tic_api_rect(code->tic, x, y, w, h, theme->BG);
+    tic_api_rectb(code->tic, x, y, w, h, theme->COMMENT);
+
+    code->suggest.rect = (tic_rect){x, y, w, h};
+
+    for(s32 i = 0; i < rows; i++)
+    {
+        const s32 index = code->suggest.scroll + i;
+        const SuggestItem* item = &model->list[index];
+        const s32 rowY = y + 1 + i * STUDIO_TEXT_HEIGHT;
+        const bool selected = index == code->suggest.selected;
+
+        if(selected)
+            tic_api_rect(code->tic, x + 1, rowY - 1, w - 2, STUDIO_TEXT_HEIGHT, theme->select);
+
+        u8 color = theme->FG;
+
+        switch(item->kind)
+        {
+            case SuggestApi: color = theme->API; break;
+            case SuggestKeyword: color = theme->KEYWORD; break;
+            case SuggestType: color = theme->TYPE; break;
+            default: break;
+        }
+
+        suggestText(code, item->name, x + 1, rowY, cols - 5, color);
+
+        const char* tag = suggestTag(item->kind);
+
+        suggestText(code, tag, x + 1 + (cols - (s32)strlen(tag)) * width, rowY, 5, selected ? theme->FG : theme->COMMENT);
+    }
+
+    for(s32 i = 0; i < lineCount; i++)
+        suggestText(code, lines[i], x + 1, y + 1 + (rows + i) * STUDIO_TEXT_HEIGHT, cols, theme->COMMENT);
+}
+
 static void updateGotoCode(Code* code);
 //pass in pointer to beginnign of word and its length
 //so you can just use the word in src
@@ -1530,6 +1970,12 @@ static void processKeyboard(Code* code)
         return;
     }
 
+    if(suggestKeys(code))
+    {
+        updateEditor(code);
+        return;
+    }
+
     if(code->view->options.vi)
     {
         CodeViHost vi =
@@ -1573,6 +2019,7 @@ static void processKeyboard(Code* code)
 
         if(usedClipboard)
         {
+            suggestClose(code);
             updateEditor(code);
             return;
         }
@@ -1604,6 +2051,7 @@ static void processKeyboard(Code* code)
     }
 
     bool usedKeybinding = true;
+    bool backspaced = false;
     // The Alt branch reads the text even when no binding uses it.
     char text = '\0';
 
@@ -1773,7 +2221,10 @@ static void processKeyboard(Code* code)
         else if(keyPressed(code, tic_key_delete))
             deleteChar(code);
         else if(keyPressed(code, tic_key_backspace))
+        {
             backspaceChar(code);
+            backspaced = true;
+        }
         else if(enterPressed(code))
             newLine(code);
         else if(keyPressed(code, tic_key_tab))
@@ -1792,7 +2243,15 @@ static void processKeyboard(Code* code)
     }
 
     if(changedSelection || usedKeybinding)
+    {
         updateEditor(code);
+
+        // erasing a letter updates the box; any other key puts it away
+        if(backspaced)
+            suggestRefresh(code, false);
+        else
+            suggestClose(code);
+    }
     else
     {
         char sym = text ? text : keyboardText(code);
@@ -1800,6 +2259,12 @@ static void processKeyboard(Code* code)
         {
             inputSymbol(&code->text, sym);
             updateEditor(code);
+
+            // a letter, a digit, `_` or a dot goes on with the word; anything else ends it
+            if(isalnum_(&code->text, sym) || sym == '.' || sym == ':' || sym == '>')
+                suggestRefresh(code, false);
+            else
+                suggestClose(code);
         }
     }
 }
@@ -1851,6 +2316,11 @@ static void processMinimap(Code* code)
 static void processMouse(Code* code)
 {
     tic_mem* tic = code->tic;
+
+    // a click on the suggestion box is the box's, and one anywhere else closes it
+    if(suggestMouse(code))
+        return;
+
     s32 gutterWidth, codeWidth;
     getWidths(code, &gutterWidth, &codeWidth);
     tic_rect rect = {gutterWidth, code->view->editorTop, codeWidth, getCodeHeight(code)};
@@ -3059,6 +3529,7 @@ void initCode(Code* code, const CodeDeps* deps)
     text_free(&code->text);
     freeAnim(code);
     free(code->file.buf);
+    suggest_free(&code->suggest.model);
 
     tic_code* src = &deps->tic->cart.code;
 
@@ -3084,6 +3555,7 @@ void initCode(Code* code, const CodeDeps* deps)
             },
         .matchedDelim = NULL,
         .errorLine = -1,
+        .suggest = {.dismissed = -1},
         .anim =
             {
                 .idle = {
@@ -3139,6 +3611,7 @@ void freeCode(Code* code)
 
     text_free(&code->text);
     free(code->file.buf);
+    suggest_free(&code->suggest.model);
 
     free(code);
 }

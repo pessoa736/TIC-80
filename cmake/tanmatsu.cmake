@@ -60,6 +60,7 @@ set(TIC80_TANMATSU_STUDIO_SRCS
     ${TIC80_SRC}/studio/editors/code/vi.c
     ${TIC80_SRC}/studio/editors/code/minimap.c
     ${TIC80_SRC}/studio/editors/code/picker.c
+    ${TIC80_SRC}/studio/editors/code/suggest.c
     ${TIC80_SRC}/studio/editors/code/code.c
     ${TIC80_SRC}/studio/editors/sprite/sprite.c
     ${TIC80_SRC}/studio/editors/map/map.c

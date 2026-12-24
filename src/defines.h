@@ -56,8 +56,13 @@
     macro(KEYWORD)  \
     macro(API)      \
     macro(COMMENT)  \
-    macro(SIGN)
+    macro(SIGN)     \
+    macro(TYPE)
 // clang-format on
+
+// The colour of a type name (a palette index) when the config has no TYPE: 11,
+// the light cyan of the default palette.
+#define TIC_DEFAULT_TYPE_COLOR 11
 
 // strtok keeps its state in the libc, and bionic deprecates it for that;
 // Windows spells the re-entrant one strtok_s.

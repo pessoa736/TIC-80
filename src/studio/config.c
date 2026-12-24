@@ -64,6 +64,10 @@ static void readConfig(Config* config)
         CODE_COLORS_LIST(CODE_COLOR_DEF)
 #undef CODE_COLOR_DEF
 
+        // The type colour came after the others: a config saved before it has
+        // none, and takes the palette's light cyan.
+        config->data.theme.code.TYPE = json_has("TYPE", theme) ? (u8)json_int("TYPE", theme) : TIC_DEFAULT_TYPE_COLOR;
+
         config->data.theme.code.select = (u8)(json_int("SELECT", theme));
         config->data.theme.code.cursor = (u8)(json_int("CURSOR", theme));
 
@@ -111,6 +115,7 @@ static void setDefault(Config* config)
                 .spriteBpp = TIC_DEFAULT_BIT_DEPTH,
                 .codeShadow = true,
                 .codeStatusbar = true,
+                .codeSuggest = true,
 #endif
             },
     };
@@ -277,6 +282,9 @@ static void loadOptions(Config* config)
                 if(json_has("codeAllFiles", 0))
                     options->codeAllFiles = json_bool("codeAllFiles", 0);
 
+                if(json_has("codeSuggest", 0))
+                    options->codeSuggest = json_bool("codeSuggest", 0);
+
                 if(json_has("autohide", 0))
                     options->autohide = json_bool("autohide", 0);
 
@@ -335,6 +343,7 @@ static void saveOptions(Config* config)
             "\"codeStatusbar\":%s, "
             "\"codeMinimap\":%s, "
             "\"codeAllFiles\":%s, "
+            "\"codeSuggest\":%s, "
             "\"autohide\":%s, "
             "\"compactBar\":%s"
 #endif
@@ -368,6 +377,7 @@ static void saveOptions(Config* config)
             bool2str(options->codeStatusbar),
             bool2str(options->codeMinimap),
             bool2str(options->codeAllFiles),
+            bool2str(options->codeSuggest),
             bool2str(options->autohide),
             bool2str(options->compactBar)
 #endif

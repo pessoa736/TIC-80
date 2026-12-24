@@ -445,6 +445,16 @@ if(BUILD_TESTS)
 
     tic80_add_test(code-find-test)
 
+    # The suggestion box's model links with nothing but the core's headers: the
+    # name index, the ranking and the API names are driven with no editor and
+    # no studio.
+    add_executable(code-suggest-test
+        ${CMAKE_SOURCE_DIR}/tests/code_suggest.c
+        ${CMAKE_SOURCE_DIR}/src/studio/editors/code/suggest.c
+    )
+
+    tic80_add_test(code-suggest-test)
+
     # The vi machine links without the studio too: the text model, the search
     # model, the keyboard module and the core, with a fake host that records
     # what the machine asks for. Keys are pressed into the machine's input
@@ -471,6 +481,7 @@ if(BUILD_TESTS)
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/code.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/minimap.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/picker.c
+        ${CMAKE_SOURCE_DIR}/src/studio/editors/code/suggest.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/text.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/find.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/vi.c

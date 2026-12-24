@@ -31,6 +31,7 @@
 #include "studio/mouse.h"
 #include "studio/vimode.h"
 #include "picker.h"
+#include "suggest.h"
 #include "text.h"
 
 typedef struct Code Code;
@@ -81,6 +82,9 @@ typedef struct
     bool sidebar;
     bool statusbar;
     bool minimap;
+
+    // The box of names under the caret while typing.
+    bool suggest;
 
     // One file of the cart at a time (the cart screen picks it), or the whole
     // code with its "@@@ file:" lines.
@@ -242,6 +246,24 @@ struct Code
 
     Picker picker;
 
+    // The suggestion box: names for the word before the caret.
+    struct
+    {
+        Suggest model;
+        bool open;
+        bool built;      // the index has been read once
+        bool member;     // the word follows a dot
+        bool force;      // opened by hand, with no letters typed yet
+        s32 selected;
+        s32 scroll;
+        s32 wordStart;   // where the word begins, from the start of the text
+        s32 dismissed;   // the word ESC closed the box on, or -1
+        u32 builtTick;   // the tick the index was last read on
+        tic_point caret; // where the caret was drawn
+        tic_rect rect;   // where the box was drawn
+
+    } suggest;
+
     struct
     {
         s32 pressScroll;
@@ -306,5 +328,8 @@ void codeOutline(Code*);
 void codePicker(Code*);
 void codePickerHide(Code*);
 bool codePickerEscape(Code*);
+
+// ESC closes the suggestion box before the studio's own escape sends the key on.
+bool codeSuggestEscape(Code*);
 
 void trimWhitespace(Code*);

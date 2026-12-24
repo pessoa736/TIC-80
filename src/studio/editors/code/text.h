@@ -37,7 +37,7 @@ struct History;
 
 typedef struct CodeState
 {
-    u8 syntax : 3;
+    u8 syntax : 4;
     u8 cursor : 1;
     u8 temp : 3;
     char sym;
