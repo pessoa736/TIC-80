@@ -2,7 +2,8 @@
 
 Este branch guarda só os documentos do fork [pessoa736/TIC-80](https://github.com/pessoa736/TIC-80). O código fica nos outros branches.
 
-- [ROADMAP.md](ROADMAP.md): as etapas, com as tarefas para ir marcando.
+- [ROADMAP.md](ROADMAP.md): o que falta fazer, com as tarefas para ir marcando.
+- [CHANGELOG.md](CHANGELOG.md): o que já está pronto.
 - [plan.md](plan.md): o plano inteiro, com as medidas e os motivos de cada escolha.
 - `img/`: as figuras do plano.
 - `regras/`: a regra do GitHub para este branch.

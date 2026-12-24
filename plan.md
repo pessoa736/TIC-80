@@ -2,7 +2,7 @@
 
 Revisado em 20 de dezembro de 2026 · Davi
 
-Cópia do plano feito no Claude. O [ROADMAP.md](ROADMAP.md) tem as mesmas etapas, em forma de lista de tarefas.
+Cópia do plano feito no Claude. O [ROADMAP.md](ROADMAP.md) tem o que falta fazer, em forma de lista de tarefas, e o [CHANGELOG.md](CHANGELOG.md) tem o que já está pronto.
 
 A patch vira nove branches, e as partes mais arriscadas já rodaram num protótipo em cima do TIC-80 oficial atual (1.5-dev).
 
@@ -398,6 +398,25 @@ No PC de teste, o Lua 5.3 executa uns 300 milhões de instruções por segundo, 
 - **Rust:** o fork compila o Rust, então pode pôr o contador no WASM logo depois de compilar. Um WASM importado pronto roda sem clock.
 - **As outras linguagens** começam sem clock. Nelas, a linha `clock:` é ignorada, com um aviso no console.
 
+## C: interpretado ou compilado
+
+Pedido em 21 de dezembro. Havia dois caminhos:
+
+- **Interpretado dentro do TIC-80**, com a [PicoC](https://github.com/jpoirier/picoc) (licença BSD de 3 cláusulas, cerca de 3.500 linhas de C). Roda em todo lugar, celular e web inclusive, sem instalar nada. Dela sai o que chega à máquina (arquivos do `stdio`, `system`). É um C quase completo e uns 35 vezes mais lento que o Lua; a PicoC não recebe commit desde 2022.
+- **Compilado pelo `clang` do PC para WASM**, como o Rust, e usando a mesma máquina: hash da fonte, compilador chamado sem shell, saída no console, chunk binário. É C de verdade e rápido, e o cart exportado roda em qualquer TIC-80. Só compila no PC com `clang` e `wasm-ld`; no celular, o cart roda o WASM que veio junto.
+
+Medido em 21 de dezembro, neste PC, com os mesmos dois testes em cada linguagem (o melhor de três):
+
+| | `fib(30)` recursivo | Tela inteira escrita 300 vezes | Contra o Lua 5.3 |
+| --- | --- | --- | --- |
+| C compilado, rodando no wasm3 do TIC-80 | 0,027 s | 0,053 s | 2 a 4 vezes mais rápido |
+| Lua 5.5 | 0,045 s | 0,173 s | 1,2 a 1,3 vez mais rápido |
+| Lua 5.3 | 0,060 s | 0,215 s | – |
+| JS (QuickJS) | 0,067 s | 0,362 s | 1,1 a 1,7 vez mais lento |
+| C na PicoC | 1,972 s | 8,039 s | 33 a 37 vezes mais lento |
+
+Na PicoC, passar uma vez por todos os pixels da tela leva 27 ms, mais que um quadro inteiro (16,7 ms). Ela também travou num `fib` escrito com `?:`. Foi escolhido o caminho compilado, e já está pronto (ver o [CHANGELOG](CHANGELOG.md)).
+
 ## Ordem de trabalho
 
 A ordem começa pelo que é pequeno e já está provado, e deixa o Rhai por último porque nada depende dele.
@@ -416,7 +435,7 @@ A ordem começa pelo que é pequeno e já está provado, e deixa o Rhai por últ
 12. **Rhai.** Com o contador do clock.
 13. **Help.** Cada branch já atualiza o `help` da sua parte: `spec`, `ram`, `api`, `commands`, `keys` e `license`. No fim, uma revisão no `main` confere o `help` inteiro com tudo junto.
 
-A mesma ordem, com a lista de tarefas de cada etapa para ir marcando, está no [ROADMAP.md](ROADMAP.md).
+A mesma ordem, só com as tarefas que faltam, está no [ROADMAP.md](ROADMAP.md); o que já foi feito está no [CHANGELOG.md](CHANGELOG.md).
 
 ## Contribuir com o oficial
 
@@ -475,4 +494,4 @@ Decididas em 20 de dezembro:
 - **O fork terá um app OAuth no GitHub** (21/12), para o login com código. Quem registra é você, na sua conta, com o *device flow* ligado. Até lá, o login é por token.
 - **A correção do `require` fica só no fork** (21/12).
 
-- **C entra compilado pelo `clang` do PC para WASM** (21/12), pelo mesmo caminho do Rust. Medido, é 2 a 4 vezes mais rápido que o Lua; a PicoC, interpretada, ficou uns 35 vezes mais lenta. Os números estão na etapa 14 do [ROADMAP](ROADMAP.md).
+- **C entra compilado pelo `clang` do PC para WASM** (21/12), pelo mesmo caminho do Rust. Medido, é 2 a 4 vezes mais rápido que o Lua; a PicoC, interpretada, ficou uns 35 vezes mais lenta. Os números estão na seção [C: interpretado ou compilado](#c-interpretado-ou-compilado).
