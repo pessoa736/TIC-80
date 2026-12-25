@@ -28,7 +28,7 @@ static void nap(void)
 
 // --- The tests ----------------------------------------------------------------
 
-static bool wait(Lsp* lsp, bool (*done)(const TypeckResult*), TypeckResult* out)
+static bool waitFor(Lsp* lsp, bool (*done)(const TypeckResult*), TypeckResult* out)
 {
     for(s32 i = 0; i < 1500; i++)
     {
@@ -86,7 +86,7 @@ static void testServer(void)
         {"util.lua", "WARN\nfine\n"},
     };
     lsp_request(lsp, two, 2, NULL);
-    assert(wait(lsp, hasTwo, &r));
+    assert(waitFor(lsp, hasTwo, &r));
 
     bool main = false, util = false;
 
@@ -134,7 +134,7 @@ static void testServer(void)
     // a file that is not in the request any more is closed, and its problems go
     const TypeckFile one[] = {{"main.lua", "fine\n"}};
     lsp_request(lsp, one, 1, NULL);
-    assert(wait(lsp, hasNone, &r));
+    assert(waitFor(lsp, hasNone, &r));
     printf("lsp close ok\n");
 
     // a hint is shown as a warning when the cart asks for the unused names
@@ -152,7 +152,7 @@ static void testServer(void)
     lsp_request(lsp, unused, 1, "implicit-any=off, unused=warn");
     const TypeckFile changed[] = {{"main.lua", "UNUSED local again\n"}};
     lsp_request(lsp, changed, 1, "implicit-any=off, unused=warn");
-    assert(wait(lsp, hasOne, &r));
+    assert(waitFor(lsp, hasOne, &r));
     assert(!r.problems[0].error);
 
     lsp_request(lsp, (const TypeckFile[]){{"main.lua", "UNUSED once more\n"}}, 1, "unused=error");
@@ -183,7 +183,7 @@ static void testMissing(void)
     lsp_request(lsp, files, 1, NULL);
 
     TypeckResult r;
-    assert(wait(lsp, failed, &r));
+    assert(waitFor(lsp, failed, &r));
     assert(r.failure[0]);
 
     lsp_free(lsp);
