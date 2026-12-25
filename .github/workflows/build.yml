@@ -2036,9 +2036,12 @@ jobs:
   # === This fork's pre-release ===
   # Every platform built: a push to fork with a new feature in it publishes
   # the players (fork-release.yml).
+  # sdl-macos is not waited for: no player of the release comes from it, and
+  # GitHub's macOS arm64 runners are often out of capacity, which cancelled the
+  # job again and again and kept the release from going out.
   fork-release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/fork'
-    needs: [fork-tests, windows, linux, linux-arm64, linux-arm64-gles, nintendo-3ds, nintendo-switch, macos-arm64, macos, sdl-windows, sdl-linux, sdl-macos, sdl-android, android, rpi-baremetal, rpi2-baremetal, rpi3-baremetal, rpi4-baremetal, html, html-webgpu]
+    needs: [fork-tests, windows, linux, linux-arm64, linux-arm64-gles, nintendo-3ds, nintendo-switch, macos-arm64, macos, sdl-windows, sdl-linux, sdl-android, android, rpi-baremetal, rpi2-baremetal, rpi3-baremetal, rpi4-baremetal, html, html-webgpu]
     permissions:
       contents: write
       actions: read
