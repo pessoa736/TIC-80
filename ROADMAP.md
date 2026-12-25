@@ -147,7 +147,7 @@ A caixa de sugestões e a cor dos tipos já estão prontas (veja o [CHANGELOG](C
 - [ ] Nível de cada alerta por metadata, como num eslint: `-- check: unused=warn, implicit-any=off, strict=error` no cabeçalho
 - [ ] Ligar a um language server quando houver um instalado no PC, começando pelo LuaLS no Lua: o TIC-80 abre o programa e passa os arquivos do cart como documentos em memória
 - [ ] No celular, sem language server, a caixa e as cores continuam; a checagem completa do TypeScript fica desligada por padrão, ligável nas opções
-- [ ] Medir: quanto tempo leva a checagem de um cart de 64 KB no PC e no celular, e quanta memória ela usa
+- [ ] Medir: quanto tempo leva a checagem de um cart de 64 KB e quanta memória ela usa. **No PC já medido (25/12)**, com o QuickJS do fork e o TypeScript 5.9 com `strict`: carregar o `typescript.js` (9 MB) leva 0,4 s, a primeira checagem 1,8 s, a segunda depois de uma edição 1,6 s (sem o *language service* incremental), 79 MB de heap e 116 MB de pico. No Node, com JIT, a primeira checagem leva 0,4 s. Falta o celular
 - [ ] Help: a linha `check:`
 
 **Pronto quando** um erro de tipo aparece na margem sem travar a digitação, e a caixa sugere uma função de outro arquivo (a segunda parte já é verdade).
