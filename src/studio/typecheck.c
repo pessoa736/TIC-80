@@ -26,6 +26,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Text into a fixed array, cut where it ends.
+static void copyText(char* to, size_t size, const char* from)
+{
+    size_t length = strlen(from);
+
+    if(length >= size)
+        length = size - 1;
+
+    memcpy(to, from, length);
+    to[length] = 0;
+}
+
 #if defined(TIC_TYPECHECK)
 
 #include "api.h"
@@ -147,18 +159,6 @@ static void threadJoin(Thread t)
 #define THREAD_RETURN NULL
 
 #endif
-
-// Text into a fixed array, cut where it ends.
-static void copyText(char* to, size_t size, const char* from)
-{
-    size_t length = strlen(from);
-
-    if(length >= size)
-        length = size - 1;
-
-    memcpy(to, from, length);
-    to[length] = 0;
-}
 
 static char* dupText(const char* text)
 {
