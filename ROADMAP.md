@@ -143,15 +143,12 @@ Pronto em Lua, JS e TypeScript, e na vVPU.
 A caixa de sugestões, a cor dos tipos e a checagem do TypeScript na thread já estão prontas (veja o [CHANGELOG](CHANGELOG.md#sugestões-e-tipos-no-editor)). **Desempenho vem primeiro**: nada disso pode travar a digitação nem o Ctrl+R.
 
 - [ ] Índice da caixa refeito numa thread em segundo plano (hoje é refeito na própria thread, no máximo a cada 10 ticks e só se o texto mudou: uns 2 ms num cart de 64 KB)
-- [ ] Nível de cada alerta por metadata, como num eslint: `-- check: unused=warn, implicit-any=off, strict=error` no cabeçalho (hoje tudo é `strict`)
-- [ ] Os tipos da API do TIC-80 na checagem: hoje cada função é `(...args: any[]) => any`
-- [ ] Sublinhar o erro no texto, além da barra na margem e da mensagem na barra de status
 - [ ] Ligar a um language server quando houver um instalado no PC, começando pelo LuaLS no Lua: o TIC-80 abre o programa e passa os arquivos do cart como documentos em memória
 - [ ] Medir no celular: quanto tempo leva a checagem de um cart de 64 KB e quanta memória ela usa. No PC já medido (25/12), com o QuickJS do fork e o TypeScript 5.9 em `strict`: carregar o `typescript.js` (9 MB) leva 0,4 s, a primeira checagem 1,8 s, 79 MB de heap e 116 MB de pico
+- [ ] Mais alertas na linha `check:` (hoje só `strict`, `implicit-any` e `unused`) e os tipos que faltam da API (`mouse`, `map`... já estão; o resto é `any`)
 - [ ] Decidir se o `typescript.js` passa a vir embutido (hoje é um arquivo que você põe em `typescript/`; trocar é mexer só em `typeckLoadCompiler`)
-- [ ] Help: a linha `check:`
 
-**Pronto quando** o LuaLS ligar e a linha `check:` mandar nos alertas.
+**Pronto quando** o LuaLS ligar.
 
 ### 12. Rhai (`fork`)
 
