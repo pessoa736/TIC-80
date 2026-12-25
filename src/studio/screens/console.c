@@ -5116,7 +5116,15 @@ static void onHelp_files(Console* console)
               "strict=off turns the compiler's strict mode off; implicit-any\n"
               "(a value with no type) and unused (a name never read) take\n"
               "error, warn or off. Unused alerts start off, the others as\n"
-              "errors. The API's own functions are typed, print, spr, btn...");
+              "errors. The API's own functions are typed, print, spr, btn...\n"
+              "\n"
+              "A Lua cart is checked the same way by LuaLS, the Lua language\n"
+              "server, which is not part of TIC-80 either: unpack its release\n"
+              "in the TIC-80 folder as luals/ (luals/bin/lua-language-server),\n"
+              "or set TIC80_LUALS to the program, or have lua-language-server\n"
+              "on the PATH. Its errors and warnings show as above, the first\n"
+              "check takes a few seconds while it reads the cart, and the\n"
+              "\"-- check: unused=warn\" line shows its unused-name hints.");
 }
 
 static void onHelp_vpu(Console* console)

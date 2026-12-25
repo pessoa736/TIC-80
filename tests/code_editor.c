@@ -7,6 +7,7 @@
 #include "studio/editors/code/code.h"
 #include "studio/editors/code/minimap.h"
 #include "studio/typecheck.h"
+#include "studio/lsp.h"
 #include "script.h"
 #include "core/core.h"
 #include "tools.h"
@@ -964,6 +965,75 @@ static void testCheck(void)
     assert(!Code_.check.tc);
 
     puts("check ok");
+}
+
+// The same, for a Lua cart: the language server is the test's own, which says
+// "bad" for a line with BAD in it (see tests/lsp_fake_server.c).
+static void testCheckLua(void)
+{
+#if defined(LSP_FAKE_SERVER)
+    if(!lsp_supported())
+    {
+        puts("check lua skipped (no language server client)");
+        return;
+    }
+
+    static const tic_script Lua =
+        {
+            .name = "lua",
+            .singleComment = "--",
+            .stdStringStartEnd = "\"'",
+            .lang_isalnum = isAlnum,
+        };
+
+    setup("local a = 1\nBAD line\n");
+    View.options.script = &Lua;
+    View.options.check = true;
+    View.options.luals = LSP_FAKE_SERVER;
+
+    s32 frames = 0;
+    for(; frames < 3000 && !codeCheckProblem(&Code_, 1); frames++)
+    {
+        frame();
+
+        if(frames % 8 == 0)
+            nap(20);
+    }
+
+    const TypeckProblem* problem = codeCheckProblem(&Code_, 1);
+    assert(problem && problem->error && strstr(problem->message, "bad"));
+    assert(!codeCheckProblem(&Code_, 0));
+    assert(Code_.check.ls && !Code_.check.tc);
+    assert(frames > 40); // not before the pause
+
+    // drawn: a red bar in the gutter on the second line
+    frame();
+    assert(pixelAt(0, View.editorTop + STUDIO_TEXT_HEIGHT) == tic_color_red);
+    assert(pixelAt(0, View.editorTop) != tic_color_red);
+
+    // no server, no checker
+    View.options.luals = NULL;
+    frame();
+    assert(!Code_.check.ls && !Code_.check.shown);
+
+    // turned off, the same
+    View.options.luals = LSP_FAKE_SERVER;
+    frame();
+    assert(Code_.check.ls);
+    View.options.check = false;
+    frame();
+    assert(!Code_.check.ls);
+
+    // a language with no checker is not checked
+    View.options.check = true;
+    View.options.script = &Script;
+    frame();
+    assert(!Code_.check.ls);
+
+    puts("check lua ok");
+#else
+    puts("check lua skipped (no fake server)");
+#endif
 }
 
 static void testSyntax(void)
@@ -2446,6 +2516,7 @@ int main(void)
     testAsks();
     testSyntax();
     testCheck();
+    testCheckLua();
     testSuggest();
     testSuggestMouse();
     testSuggestFiles();

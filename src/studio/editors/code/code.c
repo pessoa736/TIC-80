@@ -3462,7 +3462,9 @@ const TypeckProblem* codeCheckProblem(const Code* code, s32 line)
 static void checkClose(Code* code)
 {
     typeck_free(code->check.tc);
+    lsp_free(code->check.ls);
     code->check.tc = NULL;
+    code->check.ls = NULL;
     code->check.path[0] = 0;
     code->check.shown = false;
     code->check.sent = 0;
@@ -3470,10 +3472,10 @@ static void checkClose(Code* code)
     code->check.minGeneration = 0;
 }
 
-// A file's name for the compiler: its own, with .ts when it has no extension.
-static void checkName(const char* name, char* out, size_t size)
+// A file's name for the checker: its own, with the extension when it has none.
+static void checkName(const char* name, const char* extension, char* out, size_t size)
 {
-    snprintf(out, size, "%.*s%s", (int)size - 5, name, strstr(name, ".ts") ? "" : ".ts");
+    snprintf(out, size, "%.*s%s", (int)size - 8, name, strstr(name, extension) ? "" : extension);
 }
 
 static void checkSubmit(Code* code)
@@ -3482,6 +3484,7 @@ static void checkSubmit(Code* code)
     char names[TYPECK_FILES][TYPECK_FILE];
     char* texts[TYPECK_FILES] = {0};
     s32 count = 0;
+    const char* extension = code->check.ls ? ".lua" : ".ts";
 
     if(code->file.on)
     {
@@ -3494,7 +3497,7 @@ static void checkSubmit(Code* code)
             if(list[i].script != code->view->options.script)
                 continue;
 
-            checkName(list[i].name, names[count], sizeof names[count]);
+            checkName(list[i].name, extension, names[count], sizeof names[count]);
 
             if(i == code->file.index)
             {
@@ -3518,7 +3521,7 @@ static void checkSubmit(Code* code)
     }
     else
     {
-        checkName("main.ts", names[0], sizeof names[0]);
+        checkName("main", extension, names[0], sizeof names[0]);
         snprintf(code->check.name, sizeof code->check.name, "%s", names[0]);
         texts[0] = strdup(code->text.src);
         count = 1;
@@ -3534,7 +3537,10 @@ static void checkSubmit(Code* code)
     char levels[TYPECK_MESSAGE];
     typeck_levels(count ? texts[0] : NULL, levels, sizeof levels);
 
-    typeck_request(code->check.tc, files, count, levels);
+    if(code->check.ls)
+        lsp_request(code->check.ls, files, count, levels);
+    else
+        typeck_request(code->check.tc, files, count, levels);
 
     for(s32 i = 0; i < count; i++)
         free(texts[i]);
@@ -3544,11 +3550,14 @@ static void checkTick(Code* code)
 {
     const CodeOptions* options = &code->view->options;
     const bool typescript = options->script && !strcmp(options->script->name, "ts");
+    const bool lua = options->script && (!strcmp(options->script->name, "lua") || !strcmp(options->script->name, "lua55"));
 
-    // what is checked: a TypeScript cart, in its files one at a time or in a
-    // single one; the whole code with its "@@@ file:" lines is not a program
-    bool wanted = options->check && options->compiler && *options->compiler && typescript && typeck_supported() &&
-                  code->mode == TEXT_EDIT_MODE;
+    // what is checked: a TypeScript cart by the compiler, a Lua one by the
+    // language server, in its files one at a time or in a single one; the
+    // whole code with its "@@@ file:" lines is not a program
+    const char* program = typescript ? options->compiler : lua ? options->luals : NULL;
+    const bool supported = typescript ? typeck_supported() : lua && lsp_supported();
+    bool wanted = options->check && program && *program && supported && code->mode == TEXT_EDIT_MODE;
 
     if(wanted && !code->file.on)
     {
@@ -3559,23 +3568,28 @@ static void checkTick(Code* code)
     if(!wanted)
     {
         // the checker stays while the editor is in a mode that does not draw
-        // marks; it goes when the option, the language or the compiler is gone
-        if(code->check.tc && !(options->check && options->compiler && typescript))
+        // marks; it goes when the option, the language or the program is gone
+        if((code->check.tc || code->check.ls) && !(options->check && program && *program && supported))
             checkClose(code);
 
         code->check.shown = false;
         return;
     }
 
-    if(code->check.tc && strcmp(code->check.path, options->compiler))
+    // the other language's checker, or another program, is not this cart's
+    if((code->check.tc && !typescript) || (code->check.ls && !lua) || ((code->check.tc || code->check.ls) && strcmp(code->check.path, program)))
         checkClose(code);
 
-    if(!code->check.tc)
+    if(!code->check.tc && !code->check.ls)
     {
-        code->check.tc = typeck_new(options->compiler);
-        snprintf(code->check.path, sizeof code->check.path, "%s", options->compiler);
+        if(typescript)
+            code->check.tc = typeck_new(program);
+        else
+            code->check.ls = lsp_new(program, NULL, "lua");
 
-        if(!code->check.tc)
+        snprintf(code->check.path, sizeof code->check.path, "%s", program);
+
+        if(!code->check.tc && !code->check.ls)
             return;
     }
 
@@ -3599,7 +3613,11 @@ static void checkTick(Code* code)
     if(code->tickCounter % CheckTakeTicks == 0)
     {
         TypeckResult* result = &code->check.result;
-        typeck_take(code->check.tc, result);
+
+        if(code->check.ls)
+            lsp_take(code->check.ls, result);
+        else
+            typeck_take(code->check.tc, result);
 
         // an answer for the text that was handed over, once there is one
         code->check.shown = result->generation > code->check.minGeneration && result->state != TypeckMissing && result->state != TypeckFailed;
@@ -3791,6 +3809,7 @@ void initCode(Code* code, const CodeDeps* deps)
 
     // the checker keeps its compiler loaded from one cart to the next
     Typeck* checker = code->check.tc;
+    Lsp* server = code->check.ls;
     char checkerPath[TYPECK_PATH];
     snprintf(checkerPath, sizeof checkerPath, "%s", code->check.path);
 
@@ -3857,13 +3876,18 @@ void initCode(Code* code, const CodeDeps* deps)
 
     picker_init(&code->picker);
 
-    if(checker)
+    if(checker || server)
     {
         // answers made for the last cart are not this cart's
         TypeckResult last;
-        typeck_take(checker, &last);
+
+        if(server)
+            lsp_take(server, &last);
+        else
+            typeck_take(checker, &last);
 
         code->check.tc = checker;
+        code->check.ls = server;
         snprintf(code->check.path, sizeof code->check.path, "%s", checkerPath);
         code->check.minGeneration = last.generation;
     }
@@ -3887,6 +3911,7 @@ void freeCode(Code* code)
     free(code->file.buf);
     suggest_free(&code->suggest.model);
     typeck_free(code->check.tc);
+    lsp_free(code->check.ls);
 
     free(code);
 }

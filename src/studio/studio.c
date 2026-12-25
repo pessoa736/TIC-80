@@ -84,6 +84,7 @@ static MapView mapFrame(Studio* studio);
 
 #include "fs.h"
 #include "typecheck.h"
+#include "lsp.h"
 #if !defined(__EMSCRIPTEN__)
 #include "account.h"
 #endif
@@ -378,6 +379,15 @@ struct Studio
         char path[TYPECK_PATH];
 
     } typescript;
+
+    // The language server for Lua (LuaLS), looked for once.
+    struct
+    {
+        bool looked;
+        bool found;
+        char path[TYPECK_PATH];
+
+    } luals;
     s32 samplerate;
     tic_font systemFont;
 
@@ -1738,6 +1748,12 @@ static CodeView codeFrame(Studio* studio, CodeBattle* battle)
         studio->typescript.found = typeck_find(tic_fs_pathroot(studio->fs, ""), studio->typescript.path, sizeof studio->typescript.path);
     }
 
+    if(!studio->luals.looked)
+    {
+        studio->luals.looked = true;
+        studio->luals.found = lsp_find(tic_fs_pathroot(studio->fs, ""), studio->luals.path, sizeof studio->luals.path);
+    }
+
     CodeView view =
         {
             .frame =
@@ -1767,6 +1783,7 @@ static CodeView codeFrame(Studio* studio, CodeBattle* battle)
                     .suggest = options->codeSuggest,
                     .check = options->codeCheck,
                     .compiler = studio->typescript.found ? studio->typescript.path : NULL,
+                    .luals = studio->luals.found ? studio->luals.path : NULL,
                 },
             .editorTop = getStudioEditorTop(studio),
             .battle = NULL,

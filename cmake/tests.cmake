@@ -455,6 +455,23 @@ if(BUILD_TESTS)
 
     tic80_add_test(code-suggest-test)
 
+    # The language server client alone, against a server the test makes of itself.
+    if(NOT EMSCRIPTEN AND NOT NINTENDO_3DS AND NOT NINTENDO_SWITCH AND NOT BAREMETALPI)
+        find_package(Threads REQUIRED)
+
+        add_executable(lsp-fake-server ${CMAKE_SOURCE_DIR}/tests/lsp_fake_server.c)
+
+        add_executable(lsp-test
+            ${CMAKE_SOURCE_DIR}/tests/lsp.c
+            ${CMAKE_SOURCE_DIR}/src/studio/lsp.c
+        )
+        add_dependencies(lsp-test lsp-fake-server)
+        target_compile_definitions(lsp-test PRIVATE TIC_LSP LSP_FAKE_SERVER="$<TARGET_FILE:lsp-fake-server>")
+        target_include_directories(lsp-test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include ${THIRDPARTY_DIR}/jsmn)
+        target_link_libraries(lsp-test PRIVATE Threads::Threads)
+        tic80_add_test(lsp-test)
+    endif()
+
     # The type checker alone: the TypeScript compiler on its thread. It needs
     # the compiler's file (TIC80_TYPESCRIPT) and says so and passes without it.
     if(TARGET quickjs AND NOT EMSCRIPTEN)
@@ -496,6 +513,7 @@ if(BUILD_TESTS)
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/picker.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/suggest.c
         ${CMAKE_SOURCE_DIR}/src/studio/typecheck.c
+        ${CMAKE_SOURCE_DIR}/src/studio/lsp.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/text.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/find.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/vi.c
@@ -508,6 +526,15 @@ if(BUILD_TESTS)
 
     target_include_directories(code-editor-test PRIVATE ${CMAKE_BINARY_DIR})
     target_link_libraries(code-editor-test PRIVATE tic80core)
+
+    # the language server client behind the editor, against the test's server
+    if(NOT EMSCRIPTEN AND NOT WIN32)
+        find_package(Threads REQUIRED)
+        add_dependencies(code-editor-test lsp-fake-server)
+        target_compile_definitions(code-editor-test PRIVATE TIC_LSP LSP_FAKE_SERVER="$<TARGET_FILE:lsp-fake-server>")
+        target_include_directories(code-editor-test PRIVATE ${THIRDPARTY_DIR}/jsmn)
+        target_link_libraries(code-editor-test PRIVATE Threads::Threads)
+    endif()
 
     # the type checker behind the editor, where it can run
     if(TARGET quickjs AND NOT EMSCRIPTEN AND NOT WIN32)

@@ -33,6 +33,7 @@
 #include "picker.h"
 #include "suggest.h"
 #include "../../typecheck.h"
+#include "../../lsp.h"
 #include "text.h"
 
 typedef struct Code Code;
@@ -90,6 +91,9 @@ typedef struct
     // The type checker: on, and the typescript.js it runs, NULL where there is none.
     bool check;
     const char* compiler;
+
+    // The language server that checks Lua, NULL where there is none.
+    const char* luals;
 
     // One file of the cart at a time (the cart screen picks it), or the whole
     // code with its "@@@ file:" lines.
@@ -269,13 +273,15 @@ struct Code
 
     } suggest;
 
-    // The type checker: TypeScript only, over the cart's files, on a thread of
-    // its own. The editor hands the files over after a pause in the typing and
-    // looks now and then for the answer.
+    // The checker: the TypeScript compiler for a TypeScript cart, a language
+    // server for a Lua one, over the cart's files, on a thread of its own. The
+    // editor hands the files over after a pause in the typing and looks now
+    // and then for the answer. Only one of the two is there at a time.
     struct
     {
         Typeck* tc;
-        char path[TYPECK_PATH]; // the compiler the checker was made for
+        Lsp* ls;
+        char path[TYPECK_PATH]; // the compiler or server the checker was made for
         u32 hash;               // of the text last looked at
         u32 sent;               // of the text last handed over
         u32 changedTick;        // when the text last changed

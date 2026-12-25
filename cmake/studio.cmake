@@ -81,6 +81,8 @@ if(BUILD_EDITORS)
         ${TIC80LIB_DIR}/studio/editors/code/suggest.c
         # The TypeScript checker on a thread of its own; a stub without QuickJS
         ${TIC80LIB_DIR}/studio/typecheck.c
+        # The language server client (LuaLS), a process on a thread; a stub where there is none
+        ${TIC80LIB_DIR}/studio/lsp.c
         ${TIC80LIB_DIR}/studio/editors/code/code.c
         ${TIC80LIB_DIR}/studio/editors/sprite/sprite.c
         ${TIC80LIB_DIR}/studio/editors/map/map.c
@@ -118,6 +120,13 @@ target_link_libraries(tic80studio PUBLIC tic80core PRIVATE zip wave_writer argpa
 if(BUILD_EDITORS AND TARGET quickjs AND NOT EMSCRIPTEN AND NOT NINTENDO_3DS AND NOT NINTENDO_SWITCH AND NOT BAREMETALPI)
     target_compile_definitions(tic80studio PRIVATE TIC_TYPECHECK)
     target_link_libraries(tic80studio PRIVATE quickjs)
+endif()
+
+# The language server client starts a process and talks to it on a thread.
+if(BUILD_EDITORS AND NOT EMSCRIPTEN AND NOT NINTENDO_3DS AND NOT NINTENDO_SWITCH AND NOT BAREMETALPI AND NOT ANDROID)
+    find_package(Threads REQUIRED)
+    target_compile_definitions(tic80studio PRIVATE TIC_LSP)
+    target_link_libraries(tic80studio PRIVATE Threads::Threads)
 endif()
 
 # C: the cart's tic80.h and tic80.c, inside the studio (studio/ccompile.c)
