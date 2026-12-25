@@ -181,6 +181,32 @@ static inline s32 getGutterWidth(Code* code)
 
 const TypeckProblem* codeCheckProblem(const Code* code, s32 line);
 
+// Where a line's problem is underlined: from its column across the word that
+// starts there, at least one cell. Returns the problem, or NULL with no span.
+static const TypeckProblem* checkSpan(const Code* code, s32 line, const char* lineBegin, s32* from, s32* to)
+{
+    const TypeckProblem* problem = codeCheckProblem(code, line);
+
+    if(!problem || problem->column < 1)
+        return NULL;
+
+    const char* at = lineBegin + problem->column - 1;
+
+    // a column past the end of the line has nothing to underline
+    for(const char* p = lineBegin; p < at; p++)
+        if(!*p || *p == '\n')
+            return NULL;
+
+    s32 length = 0;
+
+    while(at[length] && at[length] != '\n' && (isalnum((u8)at[length]) || at[length] == '_'))
+        length++;
+
+    *from = problem->column - 1;
+    *to = *from + (length ? length : 1);
+    return problem;
+}
+
 static void drawStatus(Code* code)
 {
     const s32 height = code->anim.statusbar;
@@ -488,6 +514,12 @@ static void drawCode(Code* code, bool withCursor)
         u8 color;
     } matchedDelim = {-1, -1, 0, 0};
 
+    // the open file's problems, underlined where they start
+    s32 lineNo = code->scroll.y;
+    const char* lineBegin = pointer;
+    s32 underFrom = -1, underTo = -1;
+    const TypeckProblem* under = checkSpan(code, lineNo, lineBegin, &underFrom, &underTo);
+
     while(*pointer)
     {
         s32 length = 1;
@@ -530,6 +562,9 @@ static void drawCode(Code* code, bool withCursor)
             }
         }
 
+        if(under && !newline && pointer - lineBegin >= underFrom && pointer - lineBegin < underTo)
+            tic_api_rect(code->tic, x, y + TIC_FONT_HEIGHT, x_offset, 1, under->error ? tic_color_red : tic_color_orange);
+
         if(code->text.cursor.position == pointer)
             cursor.x = x, cursor.y = y, cursor.symbol = (tab || newline) ? ' ' : symbol, cursor.hasSymbol = true;
 
@@ -541,6 +576,10 @@ static void drawCode(Code* code, bool withCursor)
 
         if(newline)
         {
+            lineNo++;
+            lineBegin = pointer + 1;
+            under = checkSpan(code, lineNo, lineBegin, &underFrom, &underTo);
+
             x = xStart;
             y += STUDIO_TEXT_HEIGHT;
             if(y >= TIC80_HEIGHT)
@@ -3491,7 +3530,11 @@ static void checkSubmit(Code* code)
         files[i].text = texts[i] ? texts[i] : "";
     }
 
-    typeck_request(code->check.tc, files, count);
+    // the levels the cart asks for are in the header of its main file
+    char levels[TYPECK_MESSAGE];
+    typeck_levels(count ? texts[0] : NULL, levels, sizeof levels);
+
+    typeck_request(code->check.tc, files, count, levels);
 
     for(s32 i = 0; i < count; i++)
         free(texts[i]);

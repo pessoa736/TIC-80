@@ -5106,7 +5106,17 @@ static void onHelp_files(Console* console)
               "folder of the npm package typescript in the TIC-80 folder as\n"
               "typescript/ (typescript/typescript.js and the lib.*.d.ts), or\n"
               "set TIC80_TYPESCRIPT to its typescript.js. Without it nothing\n"
-              "is checked. EDITOR > CHECK turns it off.");
+              "is checked. EDITOR > CHECK turns it off.\n"
+              "\n"
+              "The cart sets the level of each kind of alert in a comment\n"
+              "among the first ten lines, as an eslint config would:\n"
+              "\n"
+              "  // check: unused=warn, implicit-any=off, strict=off\n"
+              "\n"
+              "strict=off turns the compiler's strict mode off; implicit-any\n"
+              "(a value with no type) and unused (a name never read) take\n"
+              "error, warn or off. Unused alerts start off, the others as\n"
+              "errors. The API's own functions are typed, print, spr, btn...");
 }
 
 static void onHelp_vpu(Console* console)

@@ -882,6 +882,8 @@ static void testSuggestFiles(void)
     puts("suggest files ok");
 }
 
+static u8 pixelAt(s32 x, s32 y);
+
 // The type checker behind the editor: TypeScript, a pause, and the problem on
 // its line. It needs the compiler's file, as typecheck-test does.
 static void testCheck(void)
@@ -921,6 +923,13 @@ static void testCheck(void)
     assert(problem && problem->error && strstr(problem->message, "not assignable"));
     assert(!codeCheckProblem(&Code_, 1));
     assert(frames > 40); // not before the pause
+
+    // drawn: a bar in the gutter, and the word `x` (column 7) underlined
+    frame();
+    assert(pixelAt(0, View.editorTop) == tic_color_red);
+    assert(pixelAt(0, View.editorTop + STUDIO_TEXT_HEIGHT) != tic_color_red);
+    assert(pixelAt(Code_.anim.gutter + 6 * TIC_FONT_WIDTH + 1, View.editorTop + TIC_FONT_HEIGHT) == tic_color_red);
+    assert(pixelAt(Code_.anim.gutter + 5 * TIC_FONT_WIDTH + 1, View.editorTop + TIC_FONT_HEIGHT) != tic_color_red);
 
     // another cart: the old answer is not shown for it
     setup("let n: number = 1;\n");

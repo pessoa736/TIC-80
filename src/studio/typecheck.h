@@ -119,9 +119,22 @@ Typeck* typeck_new(const char* compiler);
 // Stops the thread, quickly even in the middle of a check.
 void typeck_free(Typeck* tc);
 
-// The files to check, the first one the cart's main file. A request still
-// waiting for the thread is replaced by this one. Never blocks.
-void typeck_request(Typeck* tc, const TypeckFile* files, s32 count);
+// The files to check and the levels the cart asked for, the text after the
+// `check:` of its header (typeck_levels), or NULL. A request still waiting for
+// the thread is replaced by this one. Never blocks.
+void typeck_request(Typeck* tc, const TypeckFile* files, s32 count, const char* levels);
+
+// The levels of a cart: the text after `check:` in a comment line among the
+// first lines of its main file, `// check: unused=warn, implicit-any=off` or
+// `-- check: strict=off`. Fills `out` (empty when there is none) and says
+// whether the line was there.
+//
+//   strict        off turns the compiler's strict mode off; the default is on
+//   implicit-any  a value with no type: error (the default under strict), warn, off
+//   unused        a name never used: warn, error, off (the default)
+//
+// Anything else is ignored.
+bool typeck_levels(const char* text, char* out, s32 size);
 
 // Copies the last answer and the state; never blocks beyond a copy.
 void typeck_take(Typeck* tc, TypeckResult* out);
