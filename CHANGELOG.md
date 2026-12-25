@@ -117,6 +117,8 @@ O cart é um cartão de memória: o código (64 KB, 512 KB no PRO) guarda todos 
 - Cor nova do tema, `TYPE`, o ciano claro (11) quando o tema não a define: tipos embutidos e declarados em TypeScript (`class`, `interface`, `type`, `enum`), em C (`struct`, `enum`, `typedef`) e as anotações dos comentários, como o LuaLS (`---@class`, `---@param`...) e o JSDoc (`{number}`) as leem
 - Desempenho: o índice é refeito no máximo a cada 10 ticks e só se o texto mudou (uns 2 ms num cart de 64 KB); a cor dos tipos custa menos de 1,5 ms a mais por edição num cart de 64 KB
 - `help hotkeys` e `help files` falam da caixa e da cor; os testes `code-text-test` e `code-suggest-test` entram no CI
+- Checagem de tipos do TypeScript (`src/studio/typecheck.c`): depois de uma pausa na digitação, o editor manda os arquivos do cart para o compilador do TypeScript, que roda num QuickJS próprio, numa thread própria, e guarda o último programa para conferir só a edição. Linha com problema ganha uma barra na margem, e a mensagem aparece na barra de status com o cursor nela. `EDITOR > CHECK` liga e desliga; no Android nasce desligada. O `typescript.js` (9 MB) não vem no programa: fica numa pasta `typescript/` do TIC-80, com os `lib.*.d.ts` ao lado, ou onde `TIC80_TYPESCRIPT` apontar. No PC, 1,8 s a primeira checagem de um cart de 64 KB. `typecheck-test` e o teste do editor rodam no CI com o `typescript` do npm
+- CI: o pré-lançamento não espera mais o `sdl-macos` nem o runner arm64 do GitHub (sempre sem capacidade); o jogador de Mac arm64 sai de uma build cruzada no runner Intel e é publicado sem teste num Mac de Apple Silicon
 
 ### Help
 

@@ -140,17 +140,18 @@ Pronto em Lua, JS e TypeScript, e na vVPU.
 
 ### 10b. Sugestões, tipos e checagem no editor (`fork`)
 
-A caixa de sugestões e a cor dos tipos já estão prontas (veja o [CHANGELOG](CHANGELOG.md#sugestões-e-tipos-no-editor)). Falta a checagem. **Desempenho vem primeiro**: nada disso pode travar a digitação nem o Ctrl+R.
+A caixa de sugestões, a cor dos tipos e a checagem do TypeScript na thread já estão prontas (veja o [CHANGELOG](CHANGELOG.md#sugestões-e-tipos-no-editor)). **Desempenho vem primeiro**: nada disso pode travar a digitação nem o Ctrl+R.
 
 - [ ] Índice da caixa refeito numa thread em segundo plano (hoje é refeito na própria thread, no máximo a cada 10 ticks e só se o texto mudou: uns 2 ms num cart de 64 KB)
-- [ ] TypeScript conferido por inteiro, com o compilador do TypeScript rodando numa thread própria, depois de uma pausa na digitação, e mostrando os erros na margem do editor
-- [ ] Nível de cada alerta por metadata, como num eslint: `-- check: unused=warn, implicit-any=off, strict=error` no cabeçalho
+- [ ] Nível de cada alerta por metadata, como num eslint: `-- check: unused=warn, implicit-any=off, strict=error` no cabeçalho (hoje tudo é `strict`)
+- [ ] Os tipos da API do TIC-80 na checagem: hoje cada função é `(...args: any[]) => any`
+- [ ] Sublinhar o erro no texto, além da barra na margem e da mensagem na barra de status
 - [ ] Ligar a um language server quando houver um instalado no PC, começando pelo LuaLS no Lua: o TIC-80 abre o programa e passa os arquivos do cart como documentos em memória
-- [ ] No celular, sem language server, a caixa e as cores continuam; a checagem completa do TypeScript fica desligada por padrão, ligável nas opções
-- [ ] Medir: quanto tempo leva a checagem de um cart de 64 KB e quanta memória ela usa. **No PC já medido (25/12)**, com o QuickJS do fork e o TypeScript 5.9 com `strict`: carregar o `typescript.js` (9 MB) leva 0,4 s, a primeira checagem 1,8 s, a segunda depois de uma edição 1,6 s (sem o *language service* incremental), 79 MB de heap e 116 MB de pico. No Node, com JIT, a primeira checagem leva 0,4 s. Falta o celular
+- [ ] Medir no celular: quanto tempo leva a checagem de um cart de 64 KB e quanta memória ela usa. No PC já medido (25/12), com o QuickJS do fork e o TypeScript 5.9 em `strict`: carregar o `typescript.js` (9 MB) leva 0,4 s, a primeira checagem 1,8 s, 79 MB de heap e 116 MB de pico
+- [ ] Decidir se o `typescript.js` passa a vir embutido (hoje é um arquivo que você põe em `typescript/`; trocar é mexer só em `typeckLoadCompiler`)
 - [ ] Help: a linha `check:`
 
-**Pronto quando** um erro de tipo aparece na margem sem travar a digitação, e a caixa sugere uma função de outro arquivo (a segunda parte já é verdade).
+**Pronto quando** o LuaLS ligar e a linha `check:` mandar nos alertas.
 
 ### 12. Rhai (`fork`)
 
