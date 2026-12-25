@@ -93,7 +93,7 @@ jobs:
           tic80-linux-export tic80-fork-linux
           tic80-linux-arm64-export tic80-fork-linux-arm64
           tic80-macos-export tic80-fork-macos-intel
-          tic80-macos-arm64-export tic80-fork-macos-arm64
+          tic80-macos-arm64-cross-export tic80-fork-macos-arm64
           tic80-html tic80-fork-html
           tic80-android tic80-fork-android
           LIST
@@ -123,6 +123,8 @@ jobs:
           - Android: the APK installs next to the official app (its id is
             com.nesbox.tic.fork). Its key changes with each build, so an update
             needs the old one uninstalled.
+          - macOS arm64: built on an Intel machine for Apple Silicon and never run
+            on one before the release. If it does not open, say so in an issue.
           - html: the web player, for a site of your own.
           NOTES
           } > notes.md

@@ -843,6 +843,46 @@ jobs:
           cmake -G Xcode -DCMAKE_BUILD_TYPE=Release -DBUILD_APPLE=ON -DBUILD_RENDER_CACHE=ON -DBUILD_SDLGPU=OFF -DBUILD_SURF=OFF -DBUILD_WITH_ALL=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ..
           cmake --build . --config Release --parallel 3
 
+  # === MacOS arm64, built on the Intel runner ===
+  # The fork's release takes its Apple Silicon player from here: GitHub's
+  # macOS arm64 runners are often out of capacity and the job above was
+  # cancelled for days. This is a cross build (-arch arm64 on an x86_64 host),
+  # so nothing built here is run: the tests of that platform are the ones of
+  # the job above, and this player is not tested on a Mac of that kind.
+  macos-arm64-cross:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install
+        run: |
+          brew uninstall --ignore-dependencies libidn2
+          command -v ninja >/dev/null || brew install ninja
+
+      # mruby builds its own target from CMAKE_C_FLAGS, which CMake's
+      # CMAKE_OSX_ARCHITECTURES does not feed, so the flag is spelled out.
+      - name: Build
+        run: |
+          cd build
+          cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_C_FLAGS="-arch arm64" -DCMAKE_CXX_FLAGS="-arch arm64" \
+            -DBUILD_WITH_ALL=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ..
+          cmake --build . --parallel
+          file bin/tic80 | tee /dev/stderr | grep -q arm64
+          mkdir -p "$GITHUB_WORKSPACE/stub"
+          cp bin/tic80 "$GITHUB_WORKSPACE/stub/tic80"
+
+      - name: Deploy Export Stub
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: "tic80-macos-arm64-cross-export"
+          path: |
+            stub/tic80
+
   # === MacOS 15 / x86_64 ===
   macos:
     runs-on: macos-15-intel
@@ -2036,12 +2076,14 @@ jobs:
   # === This fork's pre-release ===
   # Every platform built: a push to fork with a new feature in it publishes
   # the players (fork-release.yml).
-  # sdl-macos is not waited for: no player of the release comes from it, and
-  # GitHub's macOS arm64 runners are often out of capacity, which cancelled the
-  # job again and again and kept the release from going out.
+  # sdl-macos and macos-arm64 are not waited for: no player of the release
+  # comes from them (the Apple Silicon one is the cross build of
+  # macos-arm64-cross), and GitHub's macOS arm64 runners are often out of
+  # capacity, which cancelled them again and again and kept the release from
+  # going out.
   fork-release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/fork'
-    needs: [fork-tests, windows, linux, linux-arm64, linux-arm64-gles, nintendo-3ds, nintendo-switch, macos-arm64, macos, sdl-windows, sdl-linux, sdl-android, android, rpi-baremetal, rpi2-baremetal, rpi3-baremetal, rpi4-baremetal, html, html-webgpu]
+    needs: [fork-tests, windows, linux, linux-arm64, linux-arm64-gles, nintendo-3ds, nintendo-switch, macos-arm64-cross, macos, sdl-windows, sdl-linux, sdl-android, android, rpi-baremetal, rpi2-baremetal, rpi3-baremetal, rpi4-baremetal, html, html-webgpu]
     permissions:
       contents: write
       actions: read
