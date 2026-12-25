@@ -1,5 +1,7 @@
 # Roadmap do fork
 
+> **Mudou de lugar em 25 de dezembro de 2026.** A versão em dia destes documentos está no branch [`doc` do Ticotico](https://github.com/pessoa736/ticotico/tree/doc), que é o antigo branch `fork` com nome e repositório próprios. Este repositório fica só para sugerir correções ao TIC-80 oficial.
+
 O que **falta** fazer neste fork do [TIC-80 oficial](https://github.com/nesbox/TIC-80). O que já está pronto fica no [CHANGELOG.md](CHANGELOG.md); os motivos e as medidas de cada escolha, no [plano](plan.md). Ao terminar uma tarefa, ela sai daqui e entra no changelog.
 
 Revisado em 24 de dezembro de 2026. O `main` está no commit `3f80fb39` do oficial (1.5-dev); o que este fork acrescenta fica no branch `fork`. Os números das etapas são os de sempre, então as que já acabaram deixam buracos.

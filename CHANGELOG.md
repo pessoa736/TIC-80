@@ -1,5 +1,7 @@
 # Changelog do fork
 
+> **Mudou de lugar em 25 de dezembro de 2026.** A versão em dia destes documentos está no branch [`doc` do Ticotico](https://github.com/pessoa736/ticotico/tree/doc), que é o antigo branch `fork` com nome e repositório próprios. Este repositório fica só para sugerir correções ao TIC-80 oficial.
+
 O que já está pronto, por etapa. O que falta está no [ROADMAP.md](ROADMAP.md); os motivos e as medidas, no [plano](plan.md). Os players de cada lançamento estão em [Releases](https://github.com/pessoa736/TIC-80/releases), com as notas em inglês geradas pela Build.
 
 Ao terminar uma tarefa do roadmap, ela vem para cá e sai de lá.

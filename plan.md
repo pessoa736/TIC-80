@@ -1,5 +1,7 @@
 # Plano da patch do TIC-80
 
+> **Mudou de lugar em 25 de dezembro de 2026.** A versão em dia destes documentos está no branch [`doc` do Ticotico](https://github.com/pessoa736/ticotico/tree/doc), que é o antigo branch `fork` com nome e repositório próprios. Este repositório fica só para sugerir correções ao TIC-80 oficial.
+
 Revisado em 20 de dezembro de 2026 · Davi
 
 Cópia do plano feito no Claude. O [ROADMAP.md](ROADMAP.md) tem o que falta fazer, em forma de lista de tarefas, e o [CHANGELOG.md](CHANGELOG.md) tem o que já está pronto.

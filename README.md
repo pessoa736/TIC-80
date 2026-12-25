@@ -1,5 +1,7 @@
 # Documentos do fork TIC-80
 
+> **Mudou de lugar em 25 de dezembro de 2026.** A versão em dia destes documentos está no branch [`doc` do Ticotico](https://github.com/pessoa736/ticotico/tree/doc), que é o antigo branch `fork` com nome e repositório próprios. Este repositório fica só para sugerir correções ao TIC-80 oficial.
+
 Este branch guarda só os documentos do fork [pessoa736/TIC-80](https://github.com/pessoa736/TIC-80). O código fica nos outros branches.
 
 - [ROADMAP.md](ROADMAP.md): o que falta fazer, com as tarefas para ir marcando.
