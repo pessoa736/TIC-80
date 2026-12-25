@@ -116,6 +116,12 @@ static void setDefault(Config* config)
                 .codeShadow = true,
                 .codeStatusbar = true,
                 .codeSuggest = true,
+#if defined(__ANDROID__)
+                // a phone is slow at it: off until it is asked for
+                .codeCheck = false,
+#else
+                .codeCheck = true,
+#endif
 #endif
             },
     };
@@ -285,6 +291,9 @@ static void loadOptions(Config* config)
                 if(json_has("codeSuggest", 0))
                     options->codeSuggest = json_bool("codeSuggest", 0);
 
+                if(json_has("codeCheck", 0))
+                    options->codeCheck = json_bool("codeCheck", 0);
+
                 if(json_has("autohide", 0))
                     options->autohide = json_bool("autohide", 0);
 
@@ -344,6 +353,7 @@ static void saveOptions(Config* config)
             "\"codeMinimap\":%s, "
             "\"codeAllFiles\":%s, "
             "\"codeSuggest\":%s, "
+            "\"codeCheck\":%s, "
             "\"autohide\":%s, "
             "\"compactBar\":%s"
 #endif
@@ -378,6 +388,7 @@ static void saveOptions(Config* config)
             bool2str(options->codeMinimap),
             bool2str(options->codeAllFiles),
             bool2str(options->codeSuggest),
+            bool2str(options->codeCheck),
             bool2str(options->autohide),
             bool2str(options->compactBar)
 #endif

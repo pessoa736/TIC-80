@@ -79,6 +79,8 @@ if(BUILD_EDITORS)
         ${TIC80LIB_DIR}/studio/editors/code/minimap.c
         ${TIC80LIB_DIR}/studio/editors/code/picker.c
         ${TIC80LIB_DIR}/studio/editors/code/suggest.c
+        # The TypeScript checker on a thread of its own; a stub without QuickJS
+        ${TIC80LIB_DIR}/studio/typecheck.c
         ${TIC80LIB_DIR}/studio/editors/code/code.c
         ${TIC80LIB_DIR}/studio/editors/sprite/sprite.c
         ${TIC80LIB_DIR}/studio/editors/map/map.c
@@ -110,6 +112,13 @@ target_include_directories(tic80studio
 )
 
 target_link_libraries(tic80studio PUBLIC tic80core PRIVATE zip wave_writer argparse giflib png)
+
+# The type checker runs the TypeScript compiler in a QuickJS of its own, on a
+# thread: where there is both, and an editor to show the answer.
+if(BUILD_EDITORS AND TARGET quickjs AND NOT EMSCRIPTEN AND NOT NINTENDO_3DS AND NOT NINTENDO_SWITCH AND NOT BAREMETALPI)
+    target_compile_definitions(tic80studio PRIVATE TIC_TYPECHECK)
+    target_link_libraries(tic80studio PRIVATE quickjs)
+endif()
 
 # C: the cart's tic80.h and tic80.c, inside the studio (studio/ccompile.c)
 include(${CMAKE_SOURCE_DIR}/cmake/cembed.cmake)

@@ -128,6 +128,7 @@ enum
     CodeActionAllFiles,
     CodeActionPicker,
     CodeActionSuggest,
+    CodeActionCheck,
 };
 
 enum
@@ -252,6 +253,7 @@ static void menubarCodeAction(void* data, s32 id)
         case CodeActionAllFiles: studioCodeViewToggle(studio, CodeViewAllFiles); break;
         case CodeActionPicker: codePicker(code); break;
         case CodeActionSuggest: studioCodeViewToggle(studio, CodeViewSuggest); break;
+        case CodeActionCheck: studioCodeViewToggle(studio, CodeViewCheck); break;
     }
 }
 
@@ -768,6 +770,7 @@ static MenuBarItem MenubarCodeApp[] =
         MENU_TOGGLE("MINIMAP", NULL, menubarCodeAction, CodeActionMinimap),
         MENU_TOGGLE("ALL FILES", NULL, menubarCodeAction, CodeActionAllFiles),
         MENU_TOGGLE("SUGGEST", NULL, menubarCodeAction, CodeActionSuggest),
+        MENU_TOGGLE("CHECK", NULL, menubarCodeAction, CodeActionCheck),
         MENU_SEPARATOR,
         MENU_SUBMENU("OPTIONS", &MenubarEditorMenu),
 };
@@ -1229,6 +1232,7 @@ void studiomenu_sync_editor(Studio* studio, Menubar* bar, EditorMode mode, void*
             menubarCheck(MenubarCodeApp, COUNT_OF(MenubarCodeApp), CodeActionMinimap, code->showMinimap);
             menubarCheck(MenubarCodeApp, COUNT_OF(MenubarCodeApp), CodeActionAllFiles, !code->file.on);
             menubarCheck(MenubarCodeApp, COUNT_OF(MenubarCodeApp), CodeActionSuggest, studio_config_get(studio)->data.options.codeSuggest);
+            menubarCheck(MenubarCodeApp, COUNT_OF(MenubarCodeApp), CodeActionCheck, studio_config_get(studio)->data.options.codeCheck);
 
             items = MenubarCodeApp;
             count = COUNT_OF(MenubarCodeApp);

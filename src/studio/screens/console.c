@@ -5096,7 +5096,17 @@ static void onHelp_files(Console* console)
               "  ---@class Enemy\n"
               "  ---@field hp number\n"
               "  ---@param e Enemy\n"
-              "  /** @type {number|Foo} */");
+              "  /** @type {number|Foo} */\n"
+              "\n"
+              "In a TypeScript cart the editor also checks the types, on a\n"
+              "thread of its own, after a pause in the typing. A line with a\n"
+              "problem has a red bar in the gutter, and the message shows in\n"
+              "the status bar while the caret is on it. The checker is the\n"
+              "TypeScript compiler, which is not part of TIC-80: put the lib\n"
+              "folder of the npm package typescript in the TIC-80 folder as\n"
+              "typescript/ (typescript/typescript.js and the lib.*.d.ts), or\n"
+              "set TIC80_TYPESCRIPT to its typescript.js. Without it nothing\n"
+              "is checked. EDITOR > CHECK turns it off.");
 }
 
 static void onHelp_vpu(Console* console)

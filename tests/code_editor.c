@@ -6,6 +6,7 @@
  */
 #include "studio/editors/code/code.h"
 #include "studio/editors/code/minimap.h"
+#include "studio/typecheck.h"
 #include "script.h"
 #include "core/core.h"
 #include "tools.h"
@@ -15,6 +16,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#define nap(ms) Sleep(ms)
+#else
+#include <unistd.h>
+#define nap(ms) usleep((ms) * 1000)
+#endif
 
 static Code Code_;
 static CodeView View;
@@ -871,6 +880,81 @@ static void testSuggestFiles(void)
     assert(Code_.suggest.open);
 
     puts("suggest files ok");
+}
+
+// The type checker behind the editor: TypeScript, a pause, and the problem on
+// its line. It needs the compiler's file, as typecheck-test does.
+static void testCheck(void)
+{
+    const char* compiler = getenv("TIC80_TYPESCRIPT");
+
+    if(!typeck_supported() || !compiler || !*compiler)
+    {
+        puts("check skipped (no checker or no TIC80_TYPESCRIPT)");
+        return;
+    }
+
+    static const tic_script Ts =
+        {
+            .name = "ts",
+            .singleComment = "//",
+            .stdStringStartEnd = "\"'",
+            .lang_isalnum = isAlnum,
+        };
+
+    // a type error on the first line, found after the pause
+    setup("const x: number = \"a\";\nlet y = 1;\n");
+    View.options.script = &Ts;
+    View.options.check = true;
+    View.options.compiler = compiler;
+
+    s32 frames = 0;
+    for(; frames < 3000 && !codeCheckProblem(&Code_, 0); frames++)
+    {
+        frame();
+
+        if(frames % 8 == 0)
+            nap(20);
+    }
+
+    const TypeckProblem* problem = codeCheckProblem(&Code_, 0);
+    assert(problem && problem->error && strstr(problem->message, "not assignable"));
+    assert(!codeCheckProblem(&Code_, 1));
+    assert(frames > 40); // not before the pause
+
+    // another cart: the old answer is not shown for it
+    setup("let n: number = 1;\n");
+    View.options.script = &Ts;
+    View.options.check = true;
+    View.options.compiler = compiler;
+    frame();
+    frame();
+    assert(!codeCheckProblem(&Code_, 0));
+
+    // and its own answer arrives, with nothing to report
+    const u32 before = Code_.check.result.generation;
+    for(frames = 0; frames < 3000 && !(Code_.check.shown && Code_.check.result.generation != before); frames++)
+    {
+        frame();
+
+        if(frames % 8 == 0)
+            nap(20);
+    }
+
+    assert(Code_.check.shown && Code_.check.result.count == 0);
+
+    // turned off, the checker goes
+    View.options.check = false;
+    frame();
+    assert(!Code_.check.tc && !Code_.check.shown);
+
+    // a language with no types is not checked
+    View.options.check = true;
+    View.options.script = &Script;
+    frame();
+    assert(!Code_.check.tc);
+
+    puts("check ok");
 }
 
 static void testSyntax(void)
@@ -2352,6 +2436,7 @@ int main(void)
     testReplaceBackspace();
     testAsks();
     testSyntax();
+    testCheck();
     testSuggest();
     testSuggestMouse();
     testSuggestFiles();

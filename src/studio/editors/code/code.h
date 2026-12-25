@@ -32,6 +32,7 @@
 #include "studio/vimode.h"
 #include "picker.h"
 #include "suggest.h"
+#include "../../typecheck.h"
 #include "text.h"
 
 typedef struct Code Code;
@@ -85,6 +86,10 @@ typedef struct
 
     // The box of names under the caret while typing.
     bool suggest;
+
+    // The type checker: on, and the typescript.js it runs, NULL where there is none.
+    bool check;
+    const char* compiler;
 
     // One file of the cart at a time (the cart screen picks it), or the whole
     // code with its "@@@ file:" lines.
@@ -264,6 +269,24 @@ struct Code
 
     } suggest;
 
+    // The type checker: TypeScript only, over the cart's files, on a thread of
+    // its own. The editor hands the files over after a pause in the typing and
+    // looks now and then for the answer.
+    struct
+    {
+        Typeck* tc;
+        char path[TYPECK_PATH]; // the compiler the checker was made for
+        u32 hash;               // of the text last looked at
+        u32 sent;               // of the text last handed over
+        u32 changedTick;        // when the text last changed
+        u32 generation;         // of the answer held
+        u32 minGeneration;      // the answers from this one on are this cart's
+        bool shown;             // there is an answer for the open file
+        char name[TYPECK_FILE]; // the open file's name in the request
+        TypeckResult result;
+
+    } check;
+
     struct
     {
         s32 pressScroll;
@@ -331,5 +354,8 @@ bool codePickerEscape(Code*);
 
 // ESC closes the suggestion box before the studio's own escape sends the key on.
 bool codeSuggestEscape(Code*);
+
+// The type checker's problem on this line (0 based) of the open file, or NULL.
+const TypeckProblem* codeCheckProblem(const Code* code, s32 line);
 
 void trimWhitespace(Code*);

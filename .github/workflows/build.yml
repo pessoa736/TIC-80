@@ -2031,6 +2031,18 @@ jobs:
         with:
           ruby-version: 2.6
 
+      # typecheck-test and code-editor-test run the TypeScript compiler, which is
+      # not in the repository: an installed typescript.js, found by the variable.
+      # Without it they skip that part and say so.
+      - name: The TypeScript compiler
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/tsc"
+          if (cd "$RUNNER_TEMP/tsc" && npm install --no-audit --no-fund typescript@5); then
+            echo "TIC80_TYPESCRIPT=$RUNNER_TEMP/tsc/node_modules/typescript/lib/typescript.js" >> "$GITHUB_ENV"
+          fi
+
       # ccompile-test compiles C carts where clang makes WASM, and skips that
       # part elsewhere.
       - name: A clang that makes WASM
@@ -2065,13 +2077,13 @@ jobs:
           cmake -B build-tests "${generator[@]}" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DBUILD_STATIC=ON -DBUILD_WITH_ALL=ON -DBUILD_SOKOL=OFF -DBUILD_SDL=OFF -DBUILD_TESTS=ON
           cmake --build build-tests --config Release --parallel 4 --target \
-            lua-test lua55-test js-test ts-test multi-test cartree-test cartfiles-test card-test ccompile-test vpu-test code-text-test code-suggest-test code-editor-test git-test api-conformance
+            lua-test lua55-test js-test ts-test multi-test cartree-test cartfiles-test card-test ccompile-test vpu-test code-text-test code-suggest-test typecheck-test code-editor-test git-test api-conformance
 
       - name: Run them
         shell: bash
         run: |
           ctest --test-dir build-tests -C Release --output-on-failure \
-            -R '^(lua-test|lua55-test|js-test|ts-test|multi-test|cartree-test|cartfiles-test|card-test|ccompile-test|vpu-test|code-text-test|code-suggest-test|code-editor-test|git-test|api-conformance)$'
+            -R '^(lua-test|lua55-test|js-test|ts-test|multi-test|cartree-test|cartfiles-test|card-test|ccompile-test|vpu-test|code-text-test|code-suggest-test|typecheck-test|code-editor-test|git-test|api-conformance)$'
 
   # === This fork's pre-release ===
   # Every platform built: a push to fork with a new feature in it publishes

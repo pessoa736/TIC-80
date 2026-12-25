@@ -83,6 +83,7 @@ static MapView mapFrame(Studio* studio);
 #include "screens/mainmenu.h"
 
 #include "fs.h"
+#include "typecheck.h"
 #if !defined(__EMSCRIPTEN__)
 #include "account.h"
 #endif
@@ -368,6 +369,15 @@ struct Studio
     StudioMainMenu* mainmenu;
 
     tic_fs* fs;
+
+    // The TypeScript compiler the editor's checker uses, looked for once.
+    struct
+    {
+        bool looked;
+        bool found;
+        char path[TYPECK_PATH];
+
+    } typescript;
     s32 samplerate;
     tic_font systemFont;
 
@@ -1722,6 +1732,12 @@ static CodeView codeFrame(Studio* studio, CodeBattle* battle)
     const tic_script* script = tic_get_script(studio->tic);
     const Bytebattle* bb = getBytebattle(studio);
 
+    if(!studio->typescript.looked)
+    {
+        studio->typescript.looked = true;
+        studio->typescript.found = typeck_find(tic_fs_pathroot(studio->fs, ""), studio->typescript.path, sizeof studio->typescript.path);
+    }
+
     CodeView view =
         {
             .frame =
@@ -1749,6 +1765,8 @@ static CodeView codeFrame(Studio* studio, CodeBattle* battle)
                     .minimap = options->codeMinimap,
                     .singleFile = !options->codeAllFiles,
                     .suggest = options->codeSuggest,
+                    .check = options->codeCheck,
+                    .compiler = studio->typescript.found ? studio->typescript.path : NULL,
                 },
             .editorTop = getStudioEditorTop(studio),
             .battle = NULL,
@@ -2577,6 +2595,10 @@ void studioCodeViewToggle(Studio* studio, CodeViewOption option)
 
         case CodeViewSuggest:
             options->codeSuggest = !options->codeSuggest;
+            break;
+
+        case CodeViewCheck:
+            options->codeCheck = !options->codeCheck;
             break;
     }
 

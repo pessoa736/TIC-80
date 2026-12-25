@@ -282,6 +282,7 @@ typedef enum
     CodeViewMinimap,
     CodeViewAllFiles,
     CodeViewSuggest,
+    CodeViewCheck,
 } CodeViewOption;
 
 void studioCodeViewToggle(Studio*, CodeViewOption);

@@ -172,6 +172,7 @@ extern "C"
             bool codeMinimap;
             bool codeAllFiles; // the whole code, not one file at a time
             bool codeSuggest;  // the box of names under the caret
+            bool codeCheck;    // the TypeScript checker, on a thread, when its compiler is there
             bool autohide;
             bool compactBar;
 #endif

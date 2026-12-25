@@ -455,6 +455,19 @@ if(BUILD_TESTS)
 
     tic80_add_test(code-suggest-test)
 
+    # The type checker alone: the TypeScript compiler on its thread. It needs
+    # the compiler's file (TIC80_TYPESCRIPT) and says so and passes without it.
+    if(TARGET quickjs AND NOT EMSCRIPTEN)
+        add_executable(typecheck-test
+            ${CMAKE_SOURCE_DIR}/tests/typecheck.c
+            ${CMAKE_SOURCE_DIR}/src/studio/typecheck.c
+        )
+        target_compile_definitions(typecheck-test PRIVATE TIC_TYPECHECK)
+        target_include_directories(typecheck-test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
+        target_link_libraries(typecheck-test PRIVATE quickjs)
+        tic80_add_test(typecheck-test)
+    endif()
+
     # The vi machine links without the studio too: the text model, the search
     # model, the keyboard module and the core, with a fake host that records
     # what the machine asks for. Keys are pressed into the machine's input
@@ -482,6 +495,7 @@ if(BUILD_TESTS)
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/minimap.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/picker.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/suggest.c
+        ${CMAKE_SOURCE_DIR}/src/studio/typecheck.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/text.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/find.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/vi.c
@@ -494,6 +508,12 @@ if(BUILD_TESTS)
 
     target_include_directories(code-editor-test PRIVATE ${CMAKE_BINARY_DIR})
     target_link_libraries(code-editor-test PRIVATE tic80core)
+
+    # the type checker behind the editor, where it can run
+    if(TARGET quickjs AND NOT EMSCRIPTEN AND NOT WIN32)
+        target_compile_definitions(code-editor-test PRIVATE TIC_TYPECHECK)
+        target_link_libraries(code-editor-test PRIVATE quickjs)
+    endif()
     tic80_add_test(code-editor-test)
 
     # The character picker links with the text model alone: its grid, keys,

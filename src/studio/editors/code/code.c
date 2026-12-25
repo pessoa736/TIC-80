@@ -179,6 +179,8 @@ static inline s32 getGutterWidth(Code* code)
     return width;
 }
 
+const TypeckProblem* codeCheckProblem(const Code* code, s32 line);
+
 static void drawStatus(Code* code)
 {
     const s32 height = code->anim.statusbar;
@@ -213,6 +215,25 @@ static void drawStatus(Code* code)
     }
 
     tic_api_print(code->tic, code->status.line, 0, statusY, code->view->theme.BG, true, 1, false);
+
+    // the problem on the caret's line, in what the bar has left
+    s32 caretX, caretY;
+    codeGetPos(code, &caretX, &caretY);
+    const TypeckProblem* problem = codeCheckProblem(code, caretY);
+
+    if(problem)
+    {
+        const s32 left = ((s32)strlen(code->status.line) + 1) * TIC_FONT_WIDTH;
+        const s32 room = (TIC80_WIDTH - (s32)strlen(code->status.size) * TIC_FONT_WIDTH - left) / TIC_FONT_WIDTH - 1;
+
+        if(room > 3)
+        {
+            char text[TYPECK_MESSAGE];
+            snprintf(text, sizeof text, "%.*s", room, problem->message);
+            tic_api_print(code->tic, text, left, statusY, problem->error ? tic_color_red : tic_color_orange, true, 1, false);
+        }
+    }
+
     tic_api_print(code->tic, code->status.size, TIC80_WIDTH - (s32)strlen(code->status.size) * TIC_FONT_WIDTH,
                   statusY, code->view->theme.BG, true, 1, false);
 }
@@ -284,6 +305,15 @@ static void drawGutter(Code* code)
             somethingDrawn = true;
             s32 offset = (s32)strlen(buf) * TIC_ALTFONT_WIDTH;
             tic_api_print(tic, buf, rect.x + gutterWidth - offset, rect.y + y * STUDIO_TEXT_HEIGHT, y + code->scroll.y == cursorY ? tic_color_white : tic_color_dark_grey, true, 1, true);
+        }
+
+        // a line with a problem: a bar at the edge of the gutter
+        if(lineStart)
+        {
+            const TypeckProblem* problem = codeCheckProblem(code, y + code->scroll.y);
+
+            if(problem)
+                tic_api_rect(tic, rect.x, rect.y + y * STUDIO_TEXT_HEIGHT, 2, STUDIO_TEXT_HEIGHT, problem->error ? tic_color_red : tic_color_orange);
         }
 
         if(*pointer++ == '\n')
@@ -3350,6 +3380,190 @@ void code_just_switched(Code* code)
     code->justSwitched = true;
 }
 
+// --- The type checker --------------------------------------------------------
+
+enum
+{
+    // The text is looked at this often, and handed to the checker when it has
+    // not changed for CheckPauseTicks: a pause in the typing.
+    CheckLookTicks = 10,
+    CheckPauseTicks = 45,
+
+    // The answer is looked for this often.
+    CheckTakeTicks = 6,
+};
+
+static u32 hashText(u32 hash, const char* text, size_t size)
+{
+    for(size_t i = 0; i < size; i++)
+        hash = (hash ^ (u8)text[i]) * 16777619u;
+
+    return hash;
+}
+
+// The problem of the open file on this line, 0 based; errors before warnings.
+const TypeckProblem* codeCheckProblem(const Code* code, s32 line)
+{
+    if(!code->check.shown)
+        return NULL;
+
+    const TypeckProblem* found = NULL;
+
+    for(s32 i = 0; i < code->check.result.count; i++)
+    {
+        const TypeckProblem* problem = &code->check.result.problems[i];
+
+        if(problem->line - 1 == line && !strcmp(problem->file, code->check.name) && (!found || problem->error))
+            found = problem;
+    }
+
+    return found;
+}
+
+static void checkClose(Code* code)
+{
+    typeck_free(code->check.tc);
+    code->check.tc = NULL;
+    code->check.path[0] = 0;
+    code->check.shown = false;
+    code->check.sent = 0;
+    code->check.generation = 0;
+    code->check.minGeneration = 0;
+}
+
+// A file's name for the compiler: its own, with .ts when it has no extension.
+static void checkName(const char* name, char* out, size_t size)
+{
+    snprintf(out, size, "%.*s%s", (int)size - 5, name, strstr(name, ".ts") ? "" : ".ts");
+}
+
+static void checkSubmit(Code* code)
+{
+    TypeckFile files[TYPECK_FILES];
+    char names[TYPECK_FILES][TYPECK_FILE];
+    char* texts[TYPECK_FILES] = {0};
+    s32 count = 0;
+
+    if(code->file.on)
+    {
+        CartFile list[CARTFILES_MAX];
+        const s32 total = listFiles(code, list);
+        const char* cart = cartCode(code);
+
+        for(s32 i = 0; i < total && count < TYPECK_FILES; i++)
+        {
+            if(list[i].script != code->view->options.script)
+                continue;
+
+            checkName(list[i].name, names[count], sizeof names[count]);
+
+            if(i == code->file.index)
+            {
+                texts[count] = strdup(code->text.src);
+                snprintf(code->check.name, sizeof code->check.name, "%s", names[count]);
+            }
+            else
+            {
+                const s32 size = list[i].end - list[i].start;
+                texts[count] = malloc((size_t)size + 1);
+
+                if(texts[count])
+                {
+                    memcpy(texts[count], cart + list[i].start, (size_t)size);
+                    texts[count][size] = 0;
+                }
+            }
+
+            count++;
+        }
+    }
+    else
+    {
+        checkName("main.ts", names[0], sizeof names[0]);
+        snprintf(code->check.name, sizeof code->check.name, "%s", names[0]);
+        texts[0] = strdup(code->text.src);
+        count = 1;
+    }
+
+    for(s32 i = 0; i < count; i++)
+    {
+        files[i].name = names[i];
+        files[i].text = texts[i] ? texts[i] : "";
+    }
+
+    typeck_request(code->check.tc, files, count);
+
+    for(s32 i = 0; i < count; i++)
+        free(texts[i]);
+}
+
+static void checkTick(Code* code)
+{
+    const CodeOptions* options = &code->view->options;
+    const bool typescript = options->script && !strcmp(options->script->name, "ts");
+
+    // what is checked: a TypeScript cart, in its files one at a time or in a
+    // single one; the whole code with its "@@@ file:" lines is not a program
+    bool wanted = options->check && options->compiler && *options->compiler && typescript && typeck_supported() &&
+                  code->mode == TEXT_EDIT_MODE;
+
+    if(wanted && !code->file.on)
+    {
+        CartFile list[CARTFILES_MAX];
+        wanted = listFiles(code, list) <= 1;
+    }
+
+    if(!wanted)
+    {
+        // the checker stays while the editor is in a mode that does not draw
+        // marks; it goes when the option, the language or the compiler is gone
+        if(code->check.tc && !(options->check && options->compiler && typescript))
+            checkClose(code);
+
+        code->check.shown = false;
+        return;
+    }
+
+    if(code->check.tc && strcmp(code->check.path, options->compiler))
+        checkClose(code);
+
+    if(!code->check.tc)
+    {
+        code->check.tc = typeck_new(options->compiler);
+        snprintf(code->check.path, sizeof code->check.path, "%s", options->compiler);
+
+        if(!code->check.tc)
+            return;
+    }
+
+    if(code->tickCounter % CheckLookTicks == 0)
+    {
+        u32 hash = hashText(2166136261u, code->text.src, strlen(code->text.src));
+        hash = hashText(hash, (const char*)&code->file.index, sizeof code->file.index);
+
+        if(hash != code->check.hash)
+        {
+            code->check.hash = hash;
+            code->check.changedTick = code->tickCounter;
+        }
+        else if(hash != code->check.sent && code->tickCounter - code->check.changedTick >= CheckPauseTicks)
+        {
+            code->check.sent = hash;
+            checkSubmit(code);
+        }
+    }
+
+    if(code->tickCounter % CheckTakeTicks == 0)
+    {
+        TypeckResult* result = &code->check.result;
+        typeck_take(code->check.tc, result);
+
+        // an answer for the text that was handed over, once there is one
+        code->check.shown = result->generation > code->check.minGeneration && result->state != TypeckMissing && result->state != TypeckFailed;
+        code->check.generation = result->generation;
+    }
+}
+
 void code_tick(Code* code)
 {
     // The host's view carries the config values the menubar may change without
@@ -3414,6 +3628,7 @@ void code_tick(Code* code)
     }
 
     fileSync(code);
+    checkTick(code);
 
     code->tickCounter++;
 }
@@ -3531,6 +3746,11 @@ void initCode(Code* code, const CodeDeps* deps)
     free(code->file.buf);
     suggest_free(&code->suggest.model);
 
+    // the checker keeps its compiler loaded from one cart to the next
+    Typeck* checker = code->check.tc;
+    char checkerPath[TYPECK_PATH];
+    snprintf(checkerPath, sizeof checkerPath, "%s", code->check.path);
+
     tic_code* src = &deps->tic->cart.code;
 
     *code = (Code){
@@ -3594,6 +3814,17 @@ void initCode(Code* code, const CodeDeps* deps)
 
     picker_init(&code->picker);
 
+    if(checker)
+    {
+        // answers made for the last cart are not this cart's
+        TypeckResult last;
+        typeck_take(checker, &last);
+
+        code->check.tc = checker;
+        snprintf(code->check.path, sizeof code->check.path, "%s", checkerPath);
+        code->check.minGeneration = last.generation;
+    }
+
     text_init(&code->text, src->data, (TextOptions){0}, textHistoryEnabled, code);
 
     // The host sets the real view at the first tick; this one keeps the initial
@@ -3612,6 +3843,7 @@ void freeCode(Code* code)
     text_free(&code->text);
     free(code->file.buf);
     suggest_free(&code->suggest.model);
+    typeck_free(code->check.tc);
 
     free(code);
 }
